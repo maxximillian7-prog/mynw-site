@@ -22,12 +22,6 @@ async function auth(req:Request){
  if(!roles.length)throw Error("Forbidden");
  return u.id as string;
 }
-async function gate(id:string,req:Request){
- const tok=req.headers.get("x-darkfactory-session")||"";
- if(!/^[a-f0-9]{64}$/.test(tok))throw Error("Locked");
- const rows=await db("darkfactory_sessions?select=user_id,expires_at&token_hash=eq."+await hash(tok)+"&user_id=eq."+id+"&expires_at=gt."+encodeURIComponent(new Date().toISOString())+"&limit=1");
- if(!rows.length)throw Error("Locked");
-}
 const uuid=(v:unknown)=>typeof v==="string"&&/^[a-f0-9-]{36}$/i.test(v);
 const formats=new Set(["card","photo_story","carousel","timeline","comparison","reel_story"]);
 const themes=new Set(["black_press","acid_brutal"]);
@@ -743,26 +737,6 @@ Deno.serve(async(req:Request)=>{
  const pathname=new URL(req.url).pathname; const pos=pathname.indexOf("/darkfactory");
  const path=pos>=0?(pathname.slice(pos+"/darkfactory".length)||"/"):pathname;
  if(path==="/health"&&req.method==="GET")return send(200,{ok:true,ai_enabled:Boolean(Deno.env.get("OPENAI_API_KEY"))});
- if(path==="/unlock"&&req.method==="POST"){
-  const a=await db("darkfactory_attempts?select=failures,locked_until&user_id=eq."+id+"&limit=1");
-  if(a[0]?.locked_until&&Date.parse(a[0].locked_until)>Date.now())return send(429,{error:"Слишком много попыток. Повторите позднее."});
-  const payload=await req.json().catch(()=>({}));
-  if(typeof payload.pin!=="string"||!/^[0-9]{4,12}$/.test(payload.pin))return send(400,{error:"Введите PIN"});
-  const result=await fetch(ROOT+"/rest/v1/rpc/darkfactory_check_pin",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"},body:JSON.stringify({candidate:payload.pin})});
-  if(!result.ok)throw Error("Gate unavailable");
-  const good=await result.json();
-  if(good!==true){
-   const count=(a[0]?.failures||0)+1;
-   await db("darkfactory_attempts?on_conflict=user_id","POST",{user_id:id,failures:count,locked_until:count>=5?new Date(Date.now()+15*60*1000).toISOString():null,updated_at:new Date().toISOString()},true);
-   return send(count>=5?429:403,{error:count>=5?"Доступ временно заблокирован":"Неверный PIN"});
-  }
-  await db("darkfactory_attempts?on_conflict=user_id","POST",{user_id:id,failures:0,locked_until:null,updated_at:new Date().toISOString()},true);
-  const token=hex(crypto.getRandomValues(new Uint8Array(32)));
-  const expires=new Date(Date.now()+2*60*60*1000).toISOString();
-  await db("darkfactory_sessions","POST",{user_id:id,token_hash:await hash(token),expires_at:expires});
-  return send(200,{token,expires_at:expires});
- }
- await gate(id,req);
  // Confirmed posts only: submitted Buffer work or unknown delivery is not published.
  if(path==="/published"&&req.method==="GET"){
   const entries=await db("darkfactory_published_archive?select=*&order=published_at.desc&limit=1000");
@@ -1697,16 +1671,11 @@ Deno.serve(async(req:Request)=>{
   }
   return found.length?send(200,{item:found[0]}):send(404,{error:"Not found"});
  }
- if(path==="/lock"&&req.method==="POST"){
-  const tok=req.headers.get("x-darkfactory-session")||"";
-  await db("darkfactory_sessions?user_id=eq."+id+"&token_hash=eq."+await hash(tok),"DELETE");
-  return send(200,{ok:true});
- }
  return send(404,{error:"Not found"});
  }catch(err){
  const msg=String(err?.message||err);
- const status=msg==="Unauthorized"?401:msg==="Forbidden"?403:msg==="Locked"?423:msg==="AI_UNAVAILABLE"?503:msg.startsWith("Database")||msg.startsWith("AI request failed")?502:400;
+ const status=msg==="Unauthorized"?401:msg==="Forbidden"?403:msg==="AI_UNAVAILABLE"?503:msg.startsWith("Database")||msg.startsWith("AI request failed")?502:400;
  console.error("darkfactory_api:",msg);
- return send(status,{error:status>=500?"Сервер временно недоступен":msg==="Locked"?"Введите дополнительный PIN":msg});
+ return send(status,{error:status>=500?"Сервер временно недоступен":msg});
  }
 });
