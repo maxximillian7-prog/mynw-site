@@ -36,13 +36,33 @@ async function identity(request){
  if(!isUuid(user.id)||!member)throw fail("Недостаточно прав на публикацию",403);
  return {id:user.id,role:member.role};
 }
-async function buffer(query,variables={}){
+// Only explicit API rejection or local pre-request cooldown is safe for create retry.
+ function rateLimited(message){return /too many requests|rate[ -]limit(?:ed| exceeded| reached)?|HTTP\s*429/i.test(String(message||""))}
+ function rateError(message){return Object.assign(fail(String(message),429),{safeBufferRateLimit:true})}
+ async function bufferCooldown(){
+  const rows=await sql("SELECT retry_after>now() AS blocked FROM public.pr_buffer_api_backoff WHERE scope='shared_buffer'");
+  return rows[0]?.blocked===true||rows[0]?.blocked==="t";
+ }
+ async function recordBufferLimit(retryHeader){
+  const seconds=Number(retryHeader);
+  const retrySeconds=Number.isFinite(seconds)&&seconds>0?Math.min(86400,seconds):0;
+  await sql("UPDATE public.pr_buffer_api_backoff SET consecutive_limits=least(12,consecutive_limits+1),retry_after=greatest(retry_after,now()+make_interval(secs=>greatest($1::int,least(3600,300*power(2,least(consecutive_limits,4)))::int))),updated_at=now() WHERE scope='shared_buffer'",[Math.ceil(retrySeconds)]);
+ }
+ async function buffer(query,variables={}){
  if(!process.env.BUFFER_API_KEY)throw fail("Buffer API не подключён",503);
+ if(await bufferCooldown())throw rateError("Buffer: API rate limit cooldown; request not sent");
  const r=await fetch("https://api.buffer.com",{method:"POST",headers:{
  "content-type":"application/json; charset=utf-8","authorization":"Bearer "+process.env.BUFFER_API_KEY
  },body:JSON.stringify({query,variables}),signal:AbortSignal.timeout(30000)});
  const body=await r.json().catch(()=>({}));
- if(!r.ok||body.errors?.length)throw fail("Buffer: "+String(body.errors?.[0]?.message||"HTTP "+r.status).slice(0,240),502);
+ const message=String(body.errors?.[0]?.message||"HTTP "+r.status);
+ const mutationError=Object.values(body.data||{}).find(v=>v?.message&&!v?.post);
+ if(r.status===429||rateLimited(message)||rateLimited(mutationError?.message)){
+  await recordBufferLimit(r.headers.get("retry-after"));
+  throw rateError("Buffer: "+(mutationError?.message||message).slice(0,240));
+ }
+ if(!r.ok||body.errors?.length)throw fail("Buffer: "+message.slice(0,240),502);
+ await sql("UPDATE public.pr_buffer_api_backoff SET consecutive_limits=0,updated_at=now() WHERE scope='shared_buffer' AND retry_after<=now() AND consecutive_limits>0").catch(()=>{});
  return body.data||{};
 }
 async function fetchDraft(id){
@@ -530,7 +550,9 @@ async function nextOldReplacementDue(requested){
  return new Date(due).toISOString();
 }
 async function refillInstagramQueue(){
+ if(await bufferCooldown())return {ok:true,action:"rate_limit_cooldown"};
  const reconciliation=await reconcileInstagramPending();
+ if(await bufferCooldown())return {ok:true,action:"rate_limit_cooldown",reconciliation};
  const interleaveReconciliation=await reconcileInterleavedReplacements();
  const existingMove=await alignOldScheduledReplacement();
  const count=await instagramCapacity();
@@ -543,7 +565,7 @@ async function refillInstagramQueue(){
  report.slot_policy="active_only_unique";
  // Current NEW approved articles always take priority, and keep exact original
  // 08/13/18/23 Lisbon slots. Only after those are staged, add old replacements.
- const wait=(await sql("SELECT w.* FROM public.pr_instagram_waitlist_4slots w JOIN public.pr_instagram_publications p ON p.id=w.publication_id WHERE w.state='waiting' AND p.buffer_post_id IS NULL ORDER BY w.requested_at LIMIT 1"))[0];
+ const wait=(await sql("SELECT w.* FROM public.pr_instagram_waitlist_4slots w JOIN public.pr_instagram_publications p ON p.id=w.publication_id WHERE w.state='waiting' AND p.buffer_post_id IS NULL AND (w.last_error IS NULL OR w.updated_at<=now()-interval '5 minutes') ORDER BY w.requested_at LIMIT 1"))[0];
  // A spam-flagged or failed article remains isolated in needs_review:
  // never let it disable unrelated old drafts.
  const old=(await sql(
@@ -583,7 +605,9 @@ async function refillInstagramQueue(){
   if(sendNew){
    // Buffer CreatePost can succeed before its response is lost, so never
    // blindly retry the same new article without reconciling its channel.
-   await sql("UPDATE public.pr_instagram_waitlist_4slots SET state='needs_review',last_error=$2,updated_at=now() WHERE item_id=$1::uuid AND state='dispatching'",[id,error]);
+   const safeRetry=e?.safeBufferRateLimit===true||/scheduled posts limit reached|10 scheduled posts out of 10 allowed|posts limit reached/i.test(error);
+   await sql("UPDATE public.pr_instagram_waitlist_4slots SET state=$3,last_error=$2,updated_at=now() WHERE item_id=$1::uuid AND state='dispatching' AND buffer_post_id IS NULL",[id,error,safeRetry?"waiting":"needs_review"]);
+   if(safeRetry)return {...report,action:"deferred",source,item_id:id,error};
   }else{
    let remote=null;
    try{remote=await bufferPostStatus(old.replacement_buffer_post_id)}catch{}
@@ -606,7 +630,10 @@ async function refillInstagramQueue(){
  }
 }
 
-async function schedule(id,options,userId){
+async function reserveRateLimited(original,userId,error){
+ await sql("WITH eligible AS (UPDATE public.pr_instagram_publications SET status='awaiting_approval',approved_by=COALESCE(approved_by,$3),approved_at=COALESCE(approved_at,now()),last_error=$4,updated_at=now() WHERE id=$2::uuid AND item_id=$1::uuid AND buffer_post_id IS NULL AND status IN ('preparing','failed','awaiting_approval','draft') RETURNING id,item_id) INSERT INTO public.pr_instagram_waitlist_4slots(item_id,publication_id,queued_by,request_mode,state,last_error) SELECT item_id,id,$3,'automatic','waiting',$4 FROM eligible ON CONFLICT(item_id) DO UPDATE SET state='waiting',queued_by=COALESCE(public.pr_instagram_waitlist_4slots.queued_by,EXCLUDED.queued_by),last_error=EXCLUDED.last_error,updated_at=now() WHERE public.pr_instagram_waitlist_4slots.state IN ('waiting','needs_review') AND public.pr_instagram_waitlist_4slots.buffer_post_id IS NULL",[original.item_id,original.id,userId,error.slice(0,240)]);
+ }
+ async function schedule(id,options,userId){
  const original=await ensureStage(id);
  if(original.item_status!=="approved"||original.draft_status!=="approved")throw fail("Сначала утвердите статью",409);
  if(original.account_status!=="connected"||original.buffer_channel_id!==CHANNEL)throw fail("Instagram не подключён",503);
@@ -618,6 +645,11 @@ async function schedule(id,options,userId){
  if(["published","publishing","preparing","container_created"].includes(original.status)||(original.status==="queued"&&options.schedule_mode!=="now"))return {ok:true,already_scheduled:true,buffer_post_id:original.buffer_post_id,scheduled_for:original.scheduled_for};
  if(!["draft","awaiting_approval","failed","queued"].includes(original.status))throw fail("Подготовка Instagram не завершена: "+original.status,409);
  const media=await verifyMedia(original);
+ if(!original.buffer_post_id&&["waiting","dispatching"].includes(original.waitlist_status))return {ok:true,waitlisted:true,message:"Материал уже в резерве Instagram; повторная отправка не требуется."};
+ if(!original.buffer_post_id&&await bufferCooldown()){
+  await reserveRateLimited(original,userId,"Buffer: API rate limit cooldown; request not sent");
+  return {ok:true,waitlisted:true,rate_limited:true,message:"Instagram утверждён. Buffer временно ограничил запросы; материал сохранён в резерве."};
+ }
  if(options.schedule_mode!=="now" && (await instagramCapacity())>=BUFFER_PENDING_CAP){
   await sql("INSERT INTO public.pr_instagram_waitlist_4slots(item_id,publication_id,queued_by,request_mode,state) VALUES($1::uuid,$2::uuid,$3,$4,'waiting') ON CONFLICT(item_id) DO UPDATE SET queued_by=EXCLUDED.queued_by,request_mode=EXCLUDED.request_mode,updated_at=now() WHERE public.pr_instagram_waitlist_4slots.state IN ('waiting','needs_review')",
    [id,original.id,userId,"automatic"]);
@@ -669,6 +701,10 @@ async function schedule(id,options,userId){
   return {ok:true,scheduled:!immediate,dispatched:immediate,published,buffer_post_id:result.post.id,scheduled_for:dueAt,status:result.post.status,optimized_image:deliveryImageUrl!==original.image_url};
  }catch(e){
   const error=String(e.message||"Buffer error");
+   if(e?.safeBufferRateLimit===true&&!original.buffer_post_id){
+    await reserveRateLimited(original,userId,error);
+    return {ok:true,waitlisted:true,rate_limited:true,message:"Instagram утверждён. Buffer временно ограничил запросы; материал сохранён в резерве."};
+   }
   if(!immediate && /scheduled posts limit reached|10 scheduled posts out of 10 allowed|posts limit reached/i.test(error)){
    await sql("UPDATE public.pr_instagram_publications SET status='awaiting_approval',last_error=NULL,updated_at=now() WHERE id=$1::uuid AND status='preparing' AND buffer_post_id IS NULL",[original.id]);
    await sql("INSERT INTO public.pr_instagram_waitlist_4slots(item_id,publication_id,queued_by,request_mode,state) VALUES($1::uuid,$2::uuid,$3,'automatic','waiting') ON CONFLICT(item_id) DO UPDATE SET state='waiting',queued_by=EXCLUDED.queued_by,updated_at=now() WHERE public.pr_instagram_waitlist_4slots.state IN ('waiting','needs_review')",[id,original.id,userId]);
@@ -783,7 +819,7 @@ async function retrofitInstagramBatch(limit=4){
 export default {async fetch(request){
  const url=new URL(request.url),origin=ALLOWED.has(request.headers.get("origin"))?request.headers.get("origin"):"";
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"access-control-allow-origin":origin,"access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"Authorization,Content-Type","access-control-max-age":"600"}});
- if(["GET","POST"].includes(request.method)&&url.pathname==="/health"){const state={ok:true,service:"prbuffer",version:9,category_stripe_buffer_in_place:true,category_stripe_storage_configured:Boolean(process.env.AWS_ACCESS_KEY_ID&&process.env.AWS_SECRET_ACCESS_KEY&&process.env.AWS_ENDPOINT_URL_S3),interleaved_old_replacements:true,rapid_old_replacement_one_per_minute:false,lisbon_slots:['08:00','13:00','18:00','23:00'],buffer_pending_cap:10,auto_refill:true,instagram_retrofit:true,instagram_image_delivery:"wikimedia_1600",token_configured:!!process.env.BUFFER_API_KEY,database_configured:!!process.env.DATABASE_URL,verification_secret_configured:!!process.env.PR_BUFFER_SETUP_SECRET};console.log("PRBUFFER_HEALTH",JSON.stringify(state));return json(state,200,origin)}
+ if(["GET","POST"].includes(request.method)&&url.pathname==="/health"){const state={ok:true,service:"prbuffer",version:10,buffer_rate_limit_backoff:true,category_stripe_buffer_in_place:true,category_stripe_storage_configured:Boolean(process.env.AWS_ACCESS_KEY_ID&&process.env.AWS_SECRET_ACCESS_KEY&&process.env.AWS_ENDPOINT_URL_S3),interleaved_old_replacements:true,rapid_old_replacement_one_per_minute:false,lisbon_slots:['08:00','13:00','18:00','23:00'],buffer_pending_cap:10,auto_refill:true,instagram_retrofit:true,instagram_image_delivery:"wikimedia_1600",token_configured:!!process.env.BUFFER_API_KEY,database_configured:!!process.env.DATABASE_URL,verification_secret_configured:!!process.env.PR_BUFFER_SETUP_SECRET};console.log("PRBUFFER_HEALTH",JSON.stringify(state));return json(state,200,origin)}
  if(request.method==="POST"&&url.pathname==="/verify"){
   if(!process.env.PR_BUFFER_SETUP_SECRET||request.headers.get("x-pr-buffer-secret")!==process.env.PR_BUFFER_SETUP_SECRET)return json({error:"unauthorized"},401,origin);
   try{const r=await buffer('query{channel(input:{id:"'+CHANNEL+'"}){id name service}}'); const c=r.channel;return json({ok:!!c&&c.id===CHANNEL,channel_id:c?.id,name:c?.name,service:c?.service},200,origin)}
