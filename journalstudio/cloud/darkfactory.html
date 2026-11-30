@@ -256,8 +256,8 @@ body.studio-embedded .tg-setup,body.studio-embedded .calendar-panel{margin-top:1
 .media-archive-feedback{min-height:18px;color:#f5b2a7;font-size:12px}
 @media(max-width:520px){.media-archive-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.media-archive-card h4{font-size:11px}.media-archive-dialog{padding:14px}.media-archive-dialog img{max-height:57vh}}
 </style></head><body>
-<div id="login" class="panel"><div class="logo">НЕТ! <span>СЕРЬЁЗНО?</span></div><p class="gate-note muted">Закрытая редакция Journal Studio. Войдите в основной Журнал и введите дополнительный PIN.</p>
-<form id="pinForm"><label>Редакторский PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="12" required autocomplete="off"><button class="primary" style="width:100%;margin-top:12px" type="submit">Открыть редакцию</button></form><p id="loginInfo" class="status"></p></div>
+<div id="login" class="panel"><div class="logo">НЕТ! <span>СЕРЬЁЗНО?</span></div><p class="gate-note muted">Закрытая редакция Journal Studio. Войдите в основной Journal Studio.</p>
+<button id="openEditor" class="primary" style="width:100%;margin-top:12px" type="button">Открыть редакцию</button><p id="loginInfo" class="status"></p></div>
 <div id="app" class="shell layout-hidden">
  <header class="top"><div class="brand"><img class="wow-emblem" src="./brand-seriously.svg?v=20261119-approved" alt="Эмблема НЕЕЕТ, серьёзно" width="64" height="64"><div class="logo">НЕТ! <span>СЕРЬЁЗНО?!</span></div><div><div class="eyebrow">NO, SERIOUSLY?! / JOURNAL STUDIO</div><div class="muted">Факты, которые звучат как выдумка. Но это правда.</div></div></div>
  <div class="top-actions"><button id="showSchedule">◷ Очередь</button><button id="showConfig">⚙ Расписание</button><button id="showBuffer">◎ Instagram API</button><button id="showTGSetup">✈ Telegram API</button><button id="refresh">↻ Обновить</button><button id="new">+ Новый факт</button><button id="generate">✦ Найти факты через AI</button><button id="automation">Автопополнение</button><button id="close">Закрыть доступ</button></div></header>
@@ -454,22 +454,12 @@ body.studio-embedded .tg-setup,body.studio-embedded .calendar-panel{margin-top:1
   </div>
  </div>
  </section></details></div>
-<div class="pin-renew-shade" id="pinRenewDialog" hidden role="dialog" aria-modal="true" aria-labelledby="pinRenewTitle">
- <form class="pin-renew-card" id="pinRenewForm">
-  <h2 id="pinRenewTitle">🔒 Подтвердите доступ к редакции</h2>
-  <p>Дополнительная сессия «НЕТ! СЕРЬЁЗНО?!» истекла. Введите установленный PIN, чтобы продолжить публикацию. Черновик и выбранная статья останутся на месте.</p>
-  <label for="pinRenewValue">Редакторский PIN</label>
-  <input type="password" id="pinRenewValue" inputmode="numeric" minlength="4" maxlength="12" pattern="[0-9]{4,12}" autocomplete="off" required>
-  <div id="pinRenewError" class="pin-renew-error" aria-live="polite"></div>
-  <div class="pin-renew-actions"><button type="button" id="pinRenewCancel">Отмена</button><button type="submit" class="primary" id="pinRenewSubmit">Продолжить</button></div>
- </form>
-</div>
 <script>
 (function(){
 "use strict";
 const ROOT="https://npsfaymjckcqhtyiafms.supabase.co", PUB="sb_publishable_-HPESNuXtfZQo-gLREwi2Q_1_aAoxee";
 const $=id=>document.getElementById(id);
-let items=[],selected=null,mode="telegram",unlocked=sessionStorage.getItem("darkfactory_access")||"",settings={},image=null,imageSource="",busy=false,slideIndex=0,viewerIndex=0,captionExpanded=true;
+let items=[],selected=null,mode="telegram",unlocked=false,settings={},image=null,imageSource="",busy=false,slideIndex=0,viewerIndex=0,captionExpanded=true;
 if(new URLSearchParams(location.search).get("embedded")==="1")document.body.classList.add("studio-embedded");
 let tgChannels={ru:null,en:null};
 let quickEditOpen=false,mediaRefreshPending=false,scheduleData={settings:[],queue:[],instant_deliveries:[]};
@@ -479,48 +469,12 @@ const fmt={card:"Карточка",photo_story:"Фотоистория",carousel
 const safe=x=>String(x||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function session(){try{return JSON.parse(sessionStorage.getItem("journal_session")||"null")}catch{return null}}
 function info(t,error=false){$("status").textContent=t;$("status").style.color=error?"#ff9789":"#d7edb6"}
-let pinRenewPending=null;
-function promptPinRenewal(){
- if(pinRenewPending)return pinRenewPending;
- const dialog=$("pinRenewDialog"),input=$("pinRenewValue"),form=$("pinRenewForm");
- const error=$("pinRenewError"),submit=$("pinRenewSubmit"),cancel=$("pinRenewCancel");
- pinRenewPending=new Promise((resolve,reject)=>{
-  dialog.hidden=false;error.textContent="";input.value="";submit.disabled=false;input.focus();
-  function finish(){
-   dialog.hidden=true;input.value="";form.removeEventListener("submit",onSubmit);
-   cancel.removeEventListener("click",onCancel);
-  }
-  function onCancel(){
-   finish();reject(new Error("Сессия редакции истекла. Для защищённых действий снова введите PIN."));
-  }
-  async function onSubmit(e){
-   e.preventDefault();submit.disabled=true;error.textContent="Проверяю PIN…";
-   try{
-    const result=await api("/unlock","POST",{pin:input.value},false,false);
-    if(!result?.token)throw Error("Сервер не подтвердил редакторскую сессию");
-    unlocked=result.token;sessionStorage.setItem("darkfactory_access",unlocked);
-    finish();resolve();
-   }catch(e){error.textContent=e.message||"Неверный PIN";input.select();}
-   finally{submit.disabled=false}
-  }
-  cancel.addEventListener("click",onCancel);
-  form.addEventListener("submit",onSubmit);
- }).finally(()=>{pinRenewPending=null});
- return pinRenewPending;
-}
-async function api(path,method="GET",body,gate=true,allowRenew=true){
- const u=session();if(!u?.access_token)throw Error("Войдите в Journal Studio");
- const headers={apikey:PUB,Authorization:"Bearer "+u.access_token,"Content-Type":"application/json"};
- if(gate&&unlocked)headers["x-darkfactory-session"]=unlocked;
- const r=await fetch(ROOT+"/functions/v1/darkfactory"+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
- const data=await r.json().catch(()=>({}));
- if(r.status===423&&gate&&allowRenew){
-  await promptPinRenewal();
-  return api(path,method,body,gate,false);
+async function api(path,method="GET",body){
+  const u=session();if(!u?.access_token)throw Error("Войдите в Journal Studio");
+  const headers={apikey:PUB,Authorization:"Bearer "+u.access_token,"Content-Type":"application/json"};
+  const r=await fetch(ROOT+"/functions/v1/darkfactory"+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
+  const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"Ошибка сервера "+r.status);return data;
  }
- if(!r.ok)throw Error(data.error||"Ошибка сервера "+r.status);
- return data;
-}
 async function task(fn){if(busy)return;busy=true;try{await fn()}catch(e){info(e.message||String(e),true)}finally{busy=false}}
 function current(){return items.find(x=>x.id===selected)}
 async function loadPublishedArchive(silent=false){
@@ -1182,7 +1136,7 @@ function swipe(element,onDelta){
  element.addEventListener("pointercancel",()=>{start=null});
 }
 async function patch(data){const x=current();if(!x)return;const result=await api("/items/"+x.id,"PATCH",data);items[items.findIndex(v=>v.id===x.id)]=result.item;select();return result.item}
-async function open(){try{await api("/health");if(!unlocked)throw Error("Locked");await api("/settings");$("login").classList.add("layout-hidden");$("app").classList.remove("layout-hidden");await reload();await loadSettings();try{await loadTGChannels()}catch(e){info("Telegram API: "+String(e.message||e),true)}try{await loadSchedule()}catch(e){info("Календарь: "+String(e.message||e),true)}try{await loadBuffer()}catch(e){info("Instagram/Buffer: "+String(e.message||e),true)}}catch(e){$("app").classList.add("layout-hidden");$("login").classList.remove("layout-hidden");$("loginInfo").textContent=e.message}}
+async function open(){try{await api("/health");await api("/settings");unlocked=true;$("login").classList.add("layout-hidden");$("app").classList.remove("layout-hidden");await reload();await loadSettings();try{await loadTGChannels()}catch(e){info("Telegram API: "+String(e.message||e),true)}try{await loadSchedule()}catch(e){info("Календарь: "+String(e.message||e),true)}try{await loadBuffer()}catch(e){info("Instagram/Buffer: "+String(e.message||e),true)}}catch(e){$("app").classList.add("layout-hidden");$("login").classList.remove("layout-hidden");$("loginInfo").textContent=e.message}}
 async function loadSettings(){const x=await api("/settings");settings=x.settings||{};$("automation").textContent=settings.auto_enabled?"⏱ Автопополнение: ВКЛ":"⏸ Автопополнение: ВЫКЛ"}
 
 function suffixTG(locale){return locale==="ru"?"RU":"EN"}
@@ -1408,7 +1362,7 @@ $("mediaFile").onchange=()=>task(async()=>{
  const response=await fetch(ROOT+"/functions/v1/darkfactory/items/"+item.id+"/media",{
   method:"PUT",headers:{
    apikey:PUB,Authorization:"Bearer "+active.access_token,
-   "x-darkfactory-session":unlocked,"Content-Type":file.type
+   "Content-Type":file.type
   },body:file,cache:"no-store"
  });
  const result=await response.json().catch(()=>({}));
@@ -1866,7 +1820,7 @@ for(const locale of ["ru","en"]){
    const response=await fetch(ROOT+"/functions/v1/darkfactory/instagram/items/"+fact.id+
      "/"+locale+"/slides/"+(i+1),{method:"PUT",cache:"no-store",
     headers:{apikey:PUB,Authorization:"Bearer "+active.access_token,
-     "x-darkfactory-session":unlocked,"Content-Type":"image/jpeg"},body:blob});
+     "Content-Type":"image/jpeg"},body:blob});
    const body=await response.json().catch(()=>({}));
    if(!response.ok){
     $("bufferMediaStatus"+suf).textContent="⚠ Instagram "+suf+": слайд "+(i+1)+" / "+slides.length+" · "+(body.error||"ошибка хранилища");
@@ -1915,16 +1869,16 @@ async function loadOriginalForPublishing(item){
  image=pic;imageSource=media.image_url;
  return pic;
 }
-// Upload exactly the square JPEG visible in Telegram preview, with one PIN renewal.
+// Upload exactly the square JPEG visible in Telegram preview, using the Journal Studio session.
 async function uploadEditorJpeg(path,blob){
  const send=async(canRenew)=>{
   const u=session();if(!u?.access_token||!unlocked)throw Error("Войдите в редакцию");
   const res=await fetch(ROOT+"/functions/v1/darkfactory"+path,{
    method:"PUT",cache:"no-store",headers:{apikey:PUB,Authorization:"Bearer "+u.access_token,
-    "x-darkfactory-session":unlocked,"Content-Type":"image/jpeg"},body:blob
+    "Content-Type":"image/jpeg"},body:blob
   });
   const data=await res.json().catch(()=>({}));
-  if(res.status===423&&canRenew){await promptPinRenewal();return send(false)}
+  
   if(!res.ok)throw Error(data.error||"Не удалось загрузить JPEG "+res.status);
   return data;
  };
@@ -1971,7 +1925,7 @@ async function prepareInstagramForPublishing(item,locale){
   if(!blob||blob.size>8*1024*1024)throw Error("Не удалось подготовить Instagram-слайд "+(i+1));
   const response=await fetch(ROOT+"/functions/v1/darkfactory/instagram/items/"+item.id+"/"+locale+"/slides/"+(i+1),{
    method:"PUT",cache:"no-store",headers:{apikey:PUB,Authorization:"Bearer "+active.access_token,
-    "x-darkfactory-session":unlocked,"Content-Type":"image/jpeg"},body:blob
+    "Content-Type":"image/jpeg"},body:blob
   });
   const result=await response.json().catch(()=>({}));
   if(!response.ok){
@@ -2064,7 +2018,7 @@ $("publishNowPreview").onclick=()=>task(()=>{
  if(!dest)throw Error("Reels требует реального видео");
  return publishSelectedDestinations([dest]);
 });
-$("pinForm").onsubmit=e=>{e.preventDefault();task(async()=>{const v=await api("/unlock","POST",{pin:$("pin").value},false);unlocked=v.token;sessionStorage.setItem("darkfactory_access",unlocked);await open()})};
+$("openEditor").onclick=()=>task(open);
 $("queue").onclick=e=>{const button=e.target.closest("[data-id]");if(button){selected=button.dataset.id;select()}};
 $("filter").onchange=()=>{selected=null;reload().catch(e=>info(e.message,true))};
 document.querySelectorAll("[data-editorial-view]").forEach(button=>{
@@ -2150,7 +2104,7 @@ $("generate").onclick=()=>task(async()=>{if(!confirm("Запустить пои�
 $("new").onclick=()=>task(async()=>{const result=await api("/items","POST",{title:"Новый факт",hook:"Короткое вступление",body:"Текст факта",punch:"Почему это удивительно",topic:"history",format_type:"card",theme_variant:"black_press",scene_variant:0,dialogue:[],caption_instagram:"",caption_telegram:""});$("filter").value="all";await reload();selected=result.item.id;select();info("Создан черновик, необходимо добавить источники и проверить факт.")});
 updateTGButtons();
 // Detect asynchronous Telegram/Buffer confirmations without altering unsaved editor drafts.
-// A background refresh never requests the editorial PIN; protected user actions renew it.
+// Background refresh uses the existing Journal Studio session.
 let archivePollActive=false;
 setInterval(async()=>{
  if(archivePollActive||busy||!unlocked||document.hidden||$("app").classList.contains("layout-hidden"))return;
@@ -2160,8 +2114,8 @@ setInterval(async()=>{
   await loadPublishedArchive(true);
   const newlyPublished=publishedArchive.some(x=>!before.has(x.item_id+"|"+x.destination));
   if(newlyPublished||$("filter").value==="published")refreshPublishedViews();
- }catch(_e){/* Next foreground action can renew an expired PIN */}finally{archivePollActive=false}
+ }catch(_e){/* Expired login is handled by Journal Studio */}finally{archivePollActive=false}
 },60000);
-if(unlocked)open();else $("loginInfo").textContent="Требуется подтверждённая сессия Journal Studio.";
+sessionStorage.removeItem("darkfactory_access");if(session()?.access_token)open();else $("loginInfo").textContent="Войдите в основной Journal Studio.";
 })();
 </script></body></html>
