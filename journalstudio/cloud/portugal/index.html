@@ -960,7 +960,7 @@ function jumpEditor(id){
 }
 async function selectArticle(id){
  if(dirty&&!confirm("Остались несохранённые изменения. Перейти к другой статье?"))return;
- try{loading=true;const item=await call("/api/article?id="+encodeURIComponent(id));previewPhotoId=null;photoSearchResults=[];$("commonsResults").innerHTML="";$("commonsStatus").textContent="";current=item;$("commonsQuery").value=[item.article.location_city,item.article.title_original||item.article.headline_ru||item.article.title_ru].filter(Boolean).join(" ").trim().slice(0,85);fill(item);document.querySelectorAll(".articleRow").forEach(x=>x.classList.toggle("active",x.dataset.id===id))}catch(e){toast(e.message,true)}finally{loading=false}
+ const request=++detailRequestId,channel=activeChannel;try{loading=true;const item=await call("/api/article?id="+encodeURIComponent(id));if(request!==detailRequestId||channel!==activeChannel)return;previewPhotoId=null;photoSearchResults=[];$("commonsResults").innerHTML="";$("commonsStatus").textContent="";current=item;$("commonsQuery").value=[item.article.location_city,item.article.title_original||item.article.headline_ru||item.article.title_ru].filter(Boolean).join(" ").trim().slice(0,85);fill(item);document.querySelectorAll(".articleRow").forEach(x=>x.classList.toggle("active",x.dataset.id===id))}catch(e){if(request===detailRequestId&&channel===activeChannel)toast(e.message,true)}finally{if(request===detailRequestId)loading=false}
 }
 // The Telegram tab must not report an empty queue when the API's queued
 // status index omits approved stories which already have pr_posts reservations.
@@ -996,10 +996,13 @@ async function recoverTelegramQueue(params){
  }
  return recovered.sort((a,b)=>Date.parse(a.scheduled_for||0)-Date.parse(b.scheduled_for||0));
 }
+let listRequestId=0,countRequestId=0,detailRequestId=0;
 async function list(){
+ const request=++listRequestId,channel=activeChannel,status=activeStatus;
+ const valid=()=>request===listRequestId&&channel===activeChannel&&status===activeStatus;
  const p=new URLSearchParams({status:activeStatus,channel:activeChannel,category:$("categoryFilter").value,q:$("search").value});
  try{
-  const r=await call("/api/articles?"+p);items=r.articles||[];
+  const r=await call("/api/articles?"+p);if(!valid())return;items=r.articles||[];
   // Editorial intake order is independent from source publication date and server ranking.
   // Do not change the publishing queue: its order is determined by scheduled send time.
   if(!["queued","approved"].includes(activeStatus)){
@@ -1011,7 +1014,7 @@ async function list(){
    items.sort((a,b)=>freshness(b)-freshness(a)||String(b.id).localeCompare(String(a.id)));
   }
   if(activeStatus==="queued"&&activeChannel==="main"&&!items.length){
-   items=await recoverTelegramQueue(p);
+   const recovered=await recoverTelegramQueue(p);if(!valid())return;items=recovered;
   }
   if(activeStatus==="queued"){
    const knownPending=items.filter(i=>(i.publications||[]).some(x=>["queued","scheduled","sending"].includes(x.status))).length;
@@ -1038,9 +1041,9 @@ node.textContent=sent?"✓ Опубликовано: "+lisbonSchedule(sent.sent_
  :failed?"⚠ Ошибка отправки Telegram: "+(failed.last_error||"проверьте фотографию и повторную постановку")
  :"⚠ Утверждено, но не поставлено в очередь";
 node.style.color=!sent&&(!scheduled||blocked||overdue)?"#ad4e22":"#12666b"}catch(e){node.textContent="⚠ Статус публикации недоступен"}}))}
- }catch(e){toast(e.message,true)}
+ }catch(e){if(valid()){ $("itemsCount").textContent="Ошибка загрузки";$("items").innerHTML="<p class=\'secondary\'>Не удалось загрузить список. Нажмите «Обновить».</p>";toast(e.message,true)}}
 }
-async function counts(){try{const {summary:s}=await call("/api/summary?channel="+encodeURIComponent(activeChannel));$("countIncoming").textContent=s.incoming;$("countFacts").textContent=s.needs_facts;$("countDraft").textContent=s.drafts;$("countApproved").textContent=s.approved;$("countQueued").textContent=Math.max(Number(s.queued)||0,activeStatus==="queued"?items.filter(i=>(i.publications||[]).some(p=>["queued","scheduled","sending"].includes(p.status))).length:0);$("countMainInbox").textContent=s.total_main;$("countAfishaInbox").textContent=s.total_afisha}catch(e){toast(e.message,true)}}
+async function counts(){const request=++countRequestId,channel=activeChannel;try{const {summary:s}=await call("/api/summary?channel="+encodeURIComponent(channel));if(request!==countRequestId||channel!==activeChannel)return;$("countIncoming").textContent=s.incoming;$("countFacts").textContent=s.needs_facts;$("countDraft").textContent=s.drafts;$("countApproved").textContent=s.approved;$("countQueued").textContent=Math.max(Number(s.queued)||0,activeStatus==="queued"?items.filter(i=>(i.publications||[]).some(p=>["queued","scheduled","sending"].includes(p.status))).length:0);$("countMainInbox").textContent=s.total_main;$("countAfishaInbox").textContent=s.total_afisha}catch(e){if(request===countRequestId&&channel===activeChannel){for(const id of ["countIncoming","countFacts","countDraft","countApproved","countQueued","countMainInbox","countAfishaInbox"])$(id).textContent="—";toast(e.message,true)}}}
 async function refreshSelected(){if(current){const id=current.article.id;current=await call("/api/article?id="+encodeURIComponent(id));fill(current)}await Promise.all([counts(),list()])}
 async function saveArticle(){if(!current)return;try{$("saveBtn").disabled=true;await call("/api/save",{method:"POST",body:{item_id:current.article.id,fields:gather()}});dirty=false;toast("Изменения сохранены");await refreshSelected()}catch(e){toast(e.message,true)}finally{$("saveBtn").disabled=false}}
 async function approveAndQueue(target="telegram"){
@@ -1271,7 +1274,7 @@ function bind(){
   if(contactMode){showContactMode(false);if(next===activeChannel)return}
   if(next===activeChannel)return;
   if(dirty&&!confirm("Есть несохранённые правки. Переключить канал без сохранения?"))return;
-  activeChannel=next;activeStatus="incoming";dirty=false;current=null;items=[];
+  activeChannel=next;activeStatus="incoming";dirty=false;current=null;items=[];detailRequestId++;$("items").innerHTML="<p class=\'secondary\'>Загрузка материалов…</p>";$("itemsCount").textContent="Загрузка…";for(const id of ["countIncoming","countFacts","countDraft","countApproved","countQueued"])$(id).textContent="—";
   $("search").value="";$("categoryFilter").value="all";
   $("editorPanel").classList.add("hidden");$("emptyPanel").classList.remove("hidden");
   $("pageTitle").textContent="Выберите материал";$("pageSubtitle").textContent=next==="afisha"?"Приёмка канала «Афиша»":"Приёмка основного канала";
