@@ -17,6 +17,7 @@ async function query(q,params=[]){
  return data.rows??data;
 }
 const TRAILYO_APP_URL="https://apps.apple.com/us/app/trailyo-events-in-portugal/id6832330654";
+const TRAILYO_GOOGLE_PLAY_URL="https://play.google.com/store/apps/details?id=app.trailyo.trailyo";
 // PT_FULL_WIDTH_NAV_V1: one native Telegram button per full-width row.
 // Font size is controlled by Telegram; uppercase labels increase prominence.
 export const MAIN_NAV_MARKUP={inline_keyboard:[
@@ -167,12 +168,12 @@ function richBlocks(preparedText,photoUrl,isAiGenerated=false,isAfisha=false,eve
  let instagramPlaced=false;
  const addInstagramHeading=()=>{
   if(instagramPlaced)return;
-  if(isAfisha)blocks.push({type:"heading",size:4,text:["Больше событий в приложении ",richUrl("Trailyo",TRAILYO_APP_URL)]});
+  if(isAfisha)blocks.push({type:"heading",size:4,text:["Больше событий в Trailyo: ",richUrl("AppStore",TRAILYO_APP_URL)," · ",richUrl("Google Play",TRAILYO_GOOGLE_PLAY_URL)]});
   blocks.push({type:"heading",size:4,text:["Наш канал в ",richUrl("Инстаграмм","https://www.instagram.com/pt_ryadom/")]});
   instagramPlaced=true;
  };
  for(const section of paragraphs){
-  if(isAfisha&&/^Больше событий в приложении\s+Trailyo/i.test(section))continue; // discard old small CTA
+  if(isAfisha&&/^Больше событий (?:в приложении\s+Trailyo|в Trailyo)/i.test(section))continue; // discard old small CTA
   if(/^Наш канал в Инстаграмм:/i.test(section)){addInstagramHeading();continue;}
   if(section.startsWith("Источник:")){
    addInstagramHeading();
@@ -290,7 +291,7 @@ export default {async fetch(req){
   try{
    const rows=await query("SELECT destination_code,count(*) FILTER(WHERE status IN ('queued','scheduled')) AS pending,min(scheduled_for) FILTER(WHERE status IN ('queued','scheduled')) AS next_due_at,max(sent_at) FILTER(WHERE status='sent') AS last_sent_at FROM public.pr_posts WHERE destination_code IN ('main','afisha') GROUP BY destination_code");
    const channels=Object.fromEntries(rows.map(r=>[r.destination_code,{pending:Number(r.pending||0),next_due_at:r.next_due_at||null,last_sent_at:r.last_sent_at||null}]));
-   return json({service:"portugalia-telegram-publisher",version:6,full_width_main_navigation:true,event_details_bold:true,event_location_maps:true,delivery_format:"RichMessage",ready:!!token&&!!dbConn,channels,policy:{main:{min_interval_minutes:120,quiet_hours_lisbon:"00:00-08:00"},afisha:{min_interval_minutes:0,quiet_hours_lisbon:null}},cron_every_minutes:5,photo_and_article_in_one:true});
+   return json({service:"portugalia-telegram-publisher",version:7,trailyo_store_links:2,full_width_main_navigation:true,event_details_bold:true,event_location_maps:true,delivery_format:"RichMessage",ready:!!token&&!!dbConn,channels,policy:{main:{min_interval_minutes:120,quiet_hours_lisbon:"00:00-08:00"},afisha:{min_interval_minutes:0,quiet_hours_lisbon:null}},cron_every_minutes:5,photo_and_article_in_one:true});
   }catch(e){return json({service:"portugalia-telegram-publisher",version:5,ready:false,error:safe(e.message)},503);}
  }
  if(path!=="/run"&&path!=="/")return json({error:"Route not found"},404);
