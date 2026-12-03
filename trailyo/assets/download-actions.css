@@ -15,3 +15,6 @@
 .trailyo-download-qr .eco-qr-center img{width:29px;height:29px;object-fit:cover;border-radius:6px}
 .trailyo-download-qr:focus-visible{outline:3px solid #138b76;outline-offset:4px}
 @media(max-width:700px){.trailyo-download-qr{display:none}}
+
+.trailyo-download-qr-row{display:flex;flex-wrap:wrap;gap:12px}.trailyo-download-qr{flex-direction:column;align-items:center;gap:4px}.trailyo-download-qr-caption{font-size:12px;font-weight:700;color:#27445b}.trailyo-download-qr-row .eco-qr-center{width:31px;height:31px;padding:3px}.trailyo-download-qr-row .eco-qr-center img{width:25px;height:25px}
+@media(max-width:700px),(hover:none) and (pointer:coarse){.trailyo-download-qr-row{display:none!important}}

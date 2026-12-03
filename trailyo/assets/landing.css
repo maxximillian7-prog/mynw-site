@@ -178,3 +178,7 @@
 /* Return to the MyNow Apps catalogue in desktop navigation and mobile menu. */
 .navigation .nav-all-apps{font-weight:800;color:#167050;white-space:nowrap}
 .navigation .nav-all-apps:hover{color:#0b382e}
+
+/* Trailyo store release: the existing two desktop cards are retained. */
+.trailyo-google-icon{display:inline-block;width:21px;height:22px;flex:0 0 21px;background:conic-gradient(from 155deg at 40% 50%,#00c46d 0 35%,#19a7ff 35% 56%,#ffdc3b 56% 76%,#ff555a 76% 100%);clip-path:polygon(8% 0,100% 50%,8% 100%)}
+@media (hover:none) and (pointer:coarse){.download .trailyo-desktop-stores,.download .trailyo-ios-qr-link{display:none!important}.download .store-buttons{display:flex}}

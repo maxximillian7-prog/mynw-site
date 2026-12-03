@@ -50,18 +50,21 @@
         row.appendChild(item);
       }
       container.appendChild(row);
-      const ios=available(links.ios);
-      if(ios&&typeof window.MyNowStoreQR==="function"){
+      const qrRow=document.createElement("div");
+      qrRow.className="trailyo-download-qr-row";
+      for(const platform of ["ios","android"]){
+        const href=available(links[platform]);
+        if(!href||typeof window.MyNowStoreQR!=="function")continue;
         const qr=document.createElement("a");
         qr.className="trailyo-download-qr";
-        qr.href=ios;
-        qr.target="_blank";
-        qr.rel="noopener noreferrer";
-        qr.setAttribute("aria-label",words.title+" — App Store QR");
-        qr.innerHTML=window.MyNowStoreQR("trailyo","/services/trailyo-logo.jpg",
-          "Trailyo App Store QR");
-        container.appendChild(qr);
+        qr.href=href;qr.target="_blank";qr.rel="noopener noreferrer";
+        qr.setAttribute("aria-label",words.title+" — "+words[platform]+" QR");
+        qr.innerHTML=window.MyNowStoreQR(platform==="ios"?"trailyo":"trailyo-android","/assets/trailyo-qr-icon.webp","Trailyo "+words[platform]+" QR");
+        const caption=document.createElement("span");
+        caption.className="trailyo-download-qr-caption";caption.textContent=words[platform];
+        qr.appendChild(caption);qrRow.appendChild(qr);
       }
+      container.appendChild(qrRow);
     }
   });
 })();
