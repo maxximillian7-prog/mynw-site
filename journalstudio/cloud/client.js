@@ -398,6 +398,8 @@ async function deletePost(id){
  toast("Статья удалена из редакции и снята с публикации в приложении.");
 }
 async function openPost(id){
+ if(imageUploadPending)throw Error("Сначала завершите загрузку фотографий.");
+ clearImageBatch();
  const x=(await call("/posts/"+encodeURIComponent(id))).post;
  current=x;draft=structuredClone(x);blocks=draft.blocks||[];assets={};dirty=false;
  placements=(await call("/placements?post_id="+encodeURIComponent(id))).placements||[];
@@ -550,6 +552,7 @@ async function fetchMedia(){
  }
 }
 async function savePost(){
+ if(imageUploadPending)throw Error("Сначала завершите загрузку фотографий.");
  if(!draft)throw Error("Откройте конструктор");
  capture();if(!draft.title?.trim())throw Error("Укажите заголовок");
  if(project?.role==="author"){
@@ -570,6 +573,7 @@ async function savePost(){
  await refreshPosts();renderEditor();toast("Материал сохранён на сервере");
 }
 async function workflow(action){
+ if(imageUploadPending)throw Error("Сначала завершите загрузку фотографий.");
  if(!current)throw Error("Сохраните материал");
  if(action==="submit"){
   await window.StudioFeatures?.waitForSave?.();
@@ -678,79 +682,116 @@ const imageUploadMessage=(message,error=false)=>{
  const area=$("imageUploadStatus");
  if(area){area.textContent=message;area.dataset.error=error?"true":"false";}
 };
+const imageBatchLimit=20;
+let imageBatch=[],imageBatchDraft=null,imageBatchProject=null,imageBatchRevision=null;
+function clearImageBatch(){
+ for(const item of imageBatch)URL.revokeObjectURL(item.preview);
+ imageBatch=[];imageBatchDraft=null;imageBatchProject=null;imageBatchRevision=null;
+ $("file").value="";$("imageBatchRows").replaceChildren();$("imageBatchPreview").hidden=true;
+ $("imageSingleFields").hidden=false;$("imageSinglePlacement").hidden=false;$("imageRights").checked=false;
+ $("uploadImage").textContent="↑ Загрузить фото";
+}
+function imageBatchMatches(){
+ return imageBatchDraft===draft&&imageBatchProject===project?.slug&&imageBatchRevision===(current?.revision??null)&&editable();
+}
+function renderImageBatch(){
+ const multiple=imageBatch.length>1;
+ $("imageBatchPreview").hidden=!multiple;$("imageSingleFields").hidden=multiple;$("imageSinglePlacement").hidden=multiple;
+ $("imageBatchCount").textContent="Выбрано фото: "+imageBatch.length;
+ $("uploadImage").textContent=multiple?"✓ Подтвердить и загрузить все ("+imageBatch.length+")":"↑ Загрузить фото";
+ const host=$("imageBatchRows");host.replaceChildren();
+ if(!multiple)return;
+ const placements=[["library","Только в медиатеку"],["cover","Главная обложка"],["inline","В конец статьи"],...blocks.map((b,i)=>[b,i]).filter(([b])=>b.type==="text"||b.type==="heading").map(([b,i])=>["after:"+i,"После блока "+(i+1)+" · "+String(b.text||"").slice(0,90)])];
+ for(const [index,item] of imageBatch.entries()){
+  const row=document.createElement("div");row.style.cssText="display:grid;grid-template-columns: minmax(65px,100px) minmax(0,1fr);gap:10px;align-items:start;padding:10px;background:var(--card,#fff);border:1px solid var(--line);border-radius:10px";
+  const img=document.createElement("img");img.src=item.preview;img.alt="Предпросмотр "+(index+1);img.style.cssText="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px";row.append(img);
+  const fields=document.createElement("div");fields.style.minWidth="0";
+  const name=document.createElement("strong");name.textContent=(index+1)+". "+item.file.name+(item.asset?" · уже в медиатеке":"");name.style.overflowWrap="anywhere";fields.append(name);
+  const makeInput=(label,value,type,onChange)=>{const l=document.createElement("label");l.textContent=label;const i=document.createElement("input");i.type=type;i.value=value;i.disabled=imageUploadPending||!!item.asset;i.addEventListener("input",()=>onChange(i.value));l.append(i);fields.append(l)};
+  makeInput("Описание",item.alt,"text",v=>item.alt=v);
+  makeInput("Источник (необязательно)",item.sourceUrl,"url",v=>item.sourceUrl=v);
+  const label=document.createElement("label");label.textContent="Размещение";const select=document.createElement("select");
+  for(const [value,title] of placements){const o=document.createElement("option");o.value=value;o.textContent=title;select.append(o)}
+  if(!placements.some(([v])=>v===item.destination))item.destination="inline";
+  select.value=item.destination;select.disabled=imageUploadPending;
+  select.onchange=()=>{item.destination=select.value;if(select.value==="cover"){for(const other of imageBatch)if(other!==item&&other.destination==="cover")other.destination="inline";renderImageBatch()}};
+  label.append(select);fields.append(label);
+  const remove=document.createElement("button");remove.type="button";remove.textContent="Убрать из набора";remove.disabled=imageUploadPending;
+  remove.onclick=()=>{URL.revokeObjectURL(item.preview);imageBatch.splice(index,1);if(imageBatch.length<2){if(imageBatch.length===1){const remaining=imageBatch[0];$("imageAlt").value=remaining.alt;$("imageSourceUrl").value=remaining.sourceUrl;$("uploadPlacement").value=["cover","library"].includes(remaining.destination)?remaining.destination:"inline"}else clearImageBatch()}renderImageBatch()};
+  fields.append(remove);row.append(fields);host.append(row);
+ }
+}
+$("file").addEventListener("change",()=>{
+ const files=Array.from($("file").files||[]);clearImageBatch();
+ if(!files.length)return;
+ if(files.length>imageBatchLimit||files.some(f=>!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size>8*1024*1024||!f.size)){imageUploadMessage("Выберите до 20 непустых JPG, PNG или WebP, до 8 МБ каждый.",true);return}
+ imageBatchDraft=draft;imageBatchProject=project?.slug;imageBatchRevision=current?.revision??null;
+ const initial=$("uploadPlacement").value;
+ imageBatch=files.map((file,i)=>({file,preview:URL.createObjectURL(file),alt:file.name.replace(/\.[^.]+$/,"").replace(/[_-]+/g," "),sourceUrl:"",destination:initial==="cover"&&i>0?"inline":initial,asset:null}));
+ renderImageBatch();imageUploadMessage("Выбрано "+files.length+". Проверьте размещение и подтвердите права.");
+});
+$("imageBatchClear").onclick=()=>{if(!imageUploadPending)clearImageBatch()};
 async function upload(){
  if(imageUploadPending)return;
- const input=$("file"),f=input.files?.[0];
- if(!f){
-  imageUploadMessage("Сначала выберите фотографию в открывшемся окне. Затем подтвердите права и нажмите «Загрузить фото».");
-  input.scrollIntoView({behavior:"smooth",block:"center"});input.click();return;
- }
+ if(!imageBatch.length){$("file").click();return}
  const fail=message=>{imageUploadMessage(message,true);throw Error(message)};
- if(!draft||!editable())fail("Статья недоступна для изменений. Для присланного материала выберите «Редактировать всю статью» и подтвердите открытие редакторской правки.");
- if(!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size>8*1024*1024)
-  fail("Нужен JPG, PNG или WebP размером до 8 МБ.");
- if(!$("imageRights").checked)
-  fail("Подтвердите права на использование фото, поставив галочку под формой.");
- const copyright=$("imageCopyright").value.trim();
+ if(!draft||!imageBatchMatches())fail("Статья или её версия изменилась. Выберите фотографии заново.");
+ if(!$("imageRights").checked)fail("Подтвердите права на все выбранные фотографии.");
+ const copyright=$("imageCopyright").value.trim(),license=$("imageLicense").value;
  if(!copyright)fail("Введите имя фотографа или правообладателя.");
- const license=$("imageLicense").value;
- const alt=$("imageAlt").value.trim()||f.name;
  if(!window.StudioOptimizer)fail("Не загрузился модуль подготовки фото. Обновите страницу Ctrl+F5.");
- const destination=$("uploadPlacement").value;
- if(!["library","cover","inline"].includes(destination))fail("Укажите место размещения фото.");
- const sourceUrl=$("imageSourceUrl").value.trim();
- if(sourceUrl&&!/^https:\/\//i.test(sourceUrl))fail("Ссылка на источник должна начинаться с https://");
- const sourceProject=project.slug,sourcePost=current?.id||null;
- const sourceRevision=current?.revision??null;
- imageUploadPending=true;$("uploadImage").disabled=true;
- $("uploadImage").textContent="⌛ Загрузка фотографии…";
- imageUploadMessage("Подготавливаем изображение и загружаем его в медиатеку. Не нажимайте повторно.");
+ const replacementIndex=window.StudioPhotoTools?.activeReplacementIndex?.();
+ const replacing=replacementIndex!==null&&replacementIndex!==undefined;
+ if(replacing&&imageBatch.length!==1)fail("Для замены конкретной фотографии выберите только один файл. Для пакетной загрузки отмените режим замены.");
+ if(imageBatch.length===1&&!imageBatch[0].asset){
+  const item=imageBatch[0];item.alt=$("imageAlt").value.trim()||item.file.name;item.sourceUrl=$("imageSourceUrl").value.trim();item.destination=$("uploadPlacement").value;
+ }
+ if(imageBatch.some(item=>item.sourceUrl&&!/^https:\/\//i.test(item.sourceUrl)))fail("Все ссылки на источник должны начинаться с https://");
+ if(imageBatch.some(item=>!["library","cover","inline"].includes(item.destination)&&!/^after:\d+$/.test(item.destination)))fail("Укажите место размещения фото.");
+ capture();const originalBlocks=JSON.stringify(blocks);const originalCover=draft.cover_path;
+ const batch=imageBatch.slice(),sourceProject=project.slug,sourceDraft=draft,sourcePost=current?.id||null,sourceRevision=current?.revision??null;
+ imageUploadPending=true;$("uploadImage").disabled=true;$("file").disabled=true;$("imageBatchClear").disabled=true;renderImageBatch();
+ const warnings=[];
  try{
-  const renditions=await window.StudioOptimizer.renderVersions(f);
-  const base64=await new Promise((ok,no)=>{
-   const reader=new FileReader();
-   reader.onload=()=>ok(String(reader.result).split(",")[1]);
-   reader.onerror=()=>no(Error("Не удалось прочитать выбранный файл."));
-   reader.readAsDataURL(f);
-  });
-  const r=await call("/media","POST",{
-   project:sourceProject,mime:f.type,base64,alt_text:alt,
-   copyright_holder:copyright,license,source_url:sourceUrl,rights_confirmed:true
-  });
-  if(!r?.asset?.id)throw Error("Сервер не подтвердил сохранение фотографии.");
-  try{await window.StudioOptimizer.fromPrepared(r.asset.id,renditions,f.size)}
-  catch(e){imageUploadMessage("Фото загружено, но оптимизация WebP требует повторной проверки: "+e.message,true)}
-  if(project?.slug!==sourceProject||current?.id!==sourcePost||
-    (sourcePost&&current?.revision!==sourceRevision)||!editable())
-   throw Error("Фото сохранено в медиатеке, но статья изменилась. Откройте статью заново и выберите фото в медиатеке.");
+  for(const [i,item] of batch.entries()){
+   if(!imageBatchMatches())throw Error("Статья изменилась. Уже загруженные файлы остались в медиатеке.");
+   if(item.asset)continue;
+   imageUploadMessage("Загрузка "+(i+1)+" из "+batch.length+": "+item.file.name);
+   const f=item.file,renditions=await window.StudioOptimizer.renderVersions(f);
+   const base64=await new Promise((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(",")[1]);reader.onerror=()=>no(Error("Не удалось прочитать файл."));reader.readAsDataURL(f)});
+   const r=await call("/media","POST",{project:sourceProject,mime:f.type,base64,alt_text:item.alt,copyright_holder:copyright,license,source_url:item.sourceUrl,rights_confirmed:true});
+   if(!r?.asset?.id)throw Error("Сервер не подтвердил сохранение "+f.name);
+   item.asset=r.asset.id;
+   try{await window.StudioOptimizer.fromPrepared(item.asset,renditions,f.size)}catch(e){warnings.push(f.name)}
+   if(!imageBatchMatches())throw Error("Статья изменилась. Файлы сохранены в медиатеке.");
+   try{const media=await call("/media/"+encodeURIComponent(item.asset));if(imageBatchMatches())assets[item.asset]=media.url}catch{}
+  }
+  if(project?.slug!==sourceProject||draft!==sourceDraft||(current?.id||null)!==sourcePost||(current?.revision??null)!==sourceRevision||!editable())throw Error("Статья изменилась. Фото сохранены в медиатеке.");
+  capture();
+  if(JSON.stringify(blocks)!==originalBlocks||draft.cover_path!==originalCover)throw Error("Содержание или обложка изменились во время загрузки. Фото сохранены в медиатеке; проверьте размещение перед повторным подтверждением.");
   let inserted=false;
-  const replacementIndex=window.StudioPhotoTools?.activeReplacementIndex?.();
-  if(replacementIndex!==null&&replacementIndex!==undefined){
-   await window.StudioPhotoTools.applyReplacement(r.asset.id,{id:r.asset.id,available:true,alt});
-   inserted=true;
+  if(replacing){
+   if(window.StudioPhotoTools?.activeReplacementIndex?.()!==replacementIndex)throw Error("Режим замены изменился. Фото сохранено в медиатеке.");
+   const item=batch[0];await window.StudioPhotoTools.applyReplacement(item.asset,{id:item.asset,available:true,alt:item.alt});inserted=true;
   }else{
-   capture();
-   if(destination==="cover"){draft.cover_path=r.asset.id;inserted=true;}
-   if(destination==="inline"){
-    blocks.push({type:"image",asset_id:r.asset.id,caption:"",alt,crop:{x:50,y:50,zoom:100,aspect:"auto"}});
-    draft.blocks=blocks;inserted=true;
+   const byIndex=new Map(),tail=[];
+   for(const item of batch){
+    if(item.destination==="cover"){draft.cover_path=item.asset;inserted=true;continue}
+    if(item.destination==="library")continue;
+    const block={type:"image",asset_id:item.asset,caption:"",alt:item.alt,crop:{x:50,y:50,zoom:100,aspect:"auto"}};
+    const i=item.destination.startsWith("after:")?Number(item.destination.slice(6)):-1;
+    if(i>=0&&i<blocks.length){if(!byIndex.has(i))byIndex.set(i,[]);byIndex.get(i).push(block)}else tail.push(block);
+    inserted=true;
    }
-   if(inserted)dirty=true;
-   try{const media=await call("/media/"+encodeURIComponent(r.asset.id));assets[r.asset.id]=media.url}catch{}
+   if(inserted){blocks=blocks.flatMap((block,i)=>[block,...(byIndex.get(i)||[])]).concat(tail);draft.blocks=blocks;dirty=true}
    renderEditor();
   }
-  input.value="";$("imageAlt").value="";$("imageSourceUrl").value="";$("imageRights").checked=false;
-  imageUploadMessage(inserted?"Фото добавлено в редактируемую статью. Нажмите «Сохранить».":"Фото сохранено в медиатеке. Его можно вставить в текст или установить обложкой.");
-  try{if(window.StudioImages?.showLibrary)await window.StudioImages.showLibrary("all")}
-  catch(e){console.warn("Journal Studio media refresh deferred",String(e))}
-  toast(inserted?"Фото готово. Проверьте положение и сохраните статью.":"Фотография загружена в медиатеку.");
- }catch(e){
-  imageUploadMessage("Не удалось завершить загрузку: "+e.message,true);throw e;
- }finally{
-  imageUploadPending=false;
-  $("uploadImage").disabled=false;
-  $("uploadImage").textContent="↑ Загрузить фото";
- }
+  clearImageBatch();$("imageAlt").value="";$("imageSourceUrl").value="";
+  imageUploadMessage("Загружено: "+batch.length+". "+(inserted?"Набор добавлен в статью. Нажмите «Сохранить».":"Все фото сохранены в медиатеке.")+(warnings.length?" Оптимизацию нужно проверить: "+warnings.join(", "):""),!!warnings.length);
+  try{await window.StudioImages?.showLibrary?.("all")}catch(e){console.warn("Media refresh deferred",String(e))}
+  toast(inserted?"Все изображения добавлены. Сохраните статью.":"Все изображения загружены.");
+ }catch(e){imageUploadMessage("Загружено в медиатеку: "+batch.filter(x=>x.asset).length+" из "+batch.length+". "+e.message+" Повторное подтверждение не загружает уже сохранённые файлы.",true);throw e}
+ finally{imageUploadPending=false;$("uploadImage").disabled=false;$("file").disabled=false;$("imageBatchClear").disabled=false;renderImageBatch()}
 }
 async function saveInstagramCaption(){
  if(!draft||!current)throw Error("Сначала сохраните статью");
