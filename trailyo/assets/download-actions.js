@@ -23,21 +23,21 @@
       container.appendChild(heading);
       const row=document.createElement("div");
       row.className="trailyo-store-row";
-      for(const platform of ["android","ios"]){
+      for(const platform of ["ios","android"]){
         const href=available(links[platform]);
         const item=document.createElement(href?"a":"span");
         item.className="trailyo-store-link"+(href?"":" disabled");
-        if(platform==="ios"&&href){
+        if(href){
           item.classList.add("trailyo-store-ios");
-          const apple=document.createElement("img");
-          apple.src="/trailyo/assets/apple-white.svg";
-          apple.alt="";
-          apple.width=21;apple.height=21;
+          const mark=document.createElement("img");
+          mark.src=platform==="ios"?"/trailyo/assets/apple-white.svg":"/trailyo/assets/google-play.svg";
+          mark.alt="";mark.width=21;mark.height=21;
           const text=document.createElement("span");
-          text.textContent=words.ios;
-          item.append(apple,text);
+          const prefix={en:"Download · ",ru:"Скачать · ",pt:"Descarregar · "}[lang];
+          text.textContent=prefix+words[platform];
+          item.append(mark,text);
         }else{
-          item.textContent=words[platform]+(href?"":" · "+words.soon);
+          item.textContent=words[platform]+" · "+words.soon;
         }
         if(href){
           item.href=href;
@@ -59,7 +59,7 @@
         qr.className="trailyo-download-qr";
         qr.href=href;qr.target="_blank";qr.rel="noopener noreferrer";
         qr.setAttribute("aria-label",words.title+" — "+words[platform]+" QR");
-        qr.innerHTML=window.MyNowStoreQR(platform==="ios"?"trailyo":"trailyo-android","/assets/trailyo-qr-icon.webp","Trailyo "+words[platform]+" QR");
+        qr.innerHTML=window.MyNowStoreQR(platform==="ios"?"trailyo":"trailyo-android","","Trailyo "+words[platform]+" QR");
         const caption=document.createElement("span");
         caption.className="trailyo-download-qr-caption";caption.textContent=words[platform];
         qr.appendChild(caption);qrRow.appendChild(qr);

@@ -76,19 +76,14 @@
     const release=TRAILYO_RELEASE[locale]||TRAILYO_RELEASE.en;
     const android=(window.TRAILYO_STORE_LINKS||{}).android||'';
     const androidAvailable=/^https:\/\/play\.google\.com\/store\/apps\/details\?id=app\.trailyo\.trailyo$/.test(android);
-    const androidQR=androidAvailable&&typeof window.MyNowStoreQR==='function'?window.MyNowStoreQR('trailyo-android','/assets/trailyo-qr-icon.webp','Trailyo Google Play QR'):'';
-    const androidButton=(desktop)=>'<a class="eco-trailyo-store-btn'+(desktop?' eco-trailyo-desktop-button':'')+'" href="'+E(android)+'" target="_blank" rel="noopener noreferrer"><span class="eco-trailyo-play-icon" aria-hidden="true"></span>'+E(release.android)+'</a>';
+    const androidQR=androidAvailable&&typeof window.MyNowStoreQR==='function'?window.MyNowStoreQR('trailyo-android','','Trailyo Google Play QR'):'';
+    const androidButton=(desktop)=>'<a class="eco-trailyo-store-btn'+(desktop?' eco-trailyo-desktop-button':'')+'" href="'+E(android)+'" target="_blank" rel="noopener noreferrer"><img src="/trailyo/assets/google-play.svg" alt="" width="22" height="22">'+E(release.android)+'</a>';
     const qr=available&&typeof window.MyNowStoreQR==='function'
-      ?window.MyNowStoreQR('trailyo','/assets/trailyo-qr-icon.webp',
+      ?window.MyNowStoreQR('trailyo','',
         'Trailyo App Store QR'):'';
     const desktopStores=available?'<div class="eco-trailyo-desktop-stores">'+
-      '<div class="eco-trailyo-desktop-store">'+
        (qr?'<a class="eco-trailyo-desktop-qr" href="'+E(ios)+'" target="_blank" rel="noopener noreferrer" aria-label="Trailyo App Store QR">'+qr+'</a>':'')+
-       '<a class="eco-trailyo-store-btn eco-trailyo-desktop-button" href="'+E(ios)+'" target="_blank" rel="noopener noreferrer"><img src="/trailyo/assets/apple-white.svg" alt="" width="22" height="22">'+E(release.install)+'</a>'+
-      '</div>'+
-      (androidAvailable?'<div class="eco-trailyo-desktop-store">'+
        (androidQR?'<a class="eco-trailyo-desktop-qr" href="'+E(android)+'" target="_blank" rel="noopener noreferrer" aria-label="Trailyo Google Play QR">'+androidQR+'</a>':'')+
-       androidButton(true)+'</div>':'')+
     '</div>':'';
     return '<section class="eco-trailyo-promo" id="trailyo-promo" aria-labelledby="eco-trailyo-heading"><div class="eco-container">'+
       '<div class="eco-trailyo-shell"><div class="eco-trailyo-copy">'+

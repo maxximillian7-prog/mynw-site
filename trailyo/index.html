@@ -15,10 +15,10 @@
   <title>Trailyo — Discover Portugal, your way | MyNow Apps</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="./assets/landing.css?v=20261203-play-1">
-  <script defer src="./assets/store-links.js?v=20261203-play-1"></script>
-  <script defer src="/assets/store-qr.js?v=20261203-play-1"></script>
-  <script defer src="./assets/landing.js?v=20261203-play-1"></script>
+  <link rel="stylesheet" href="./assets/landing.css?v=20261203-symmetric-2">
+  <script defer src="./assets/store-links.js?v=20261203-symmetric-2"></script>
+  <script defer src="/assets/store-qr.js?v=20261203-symmetric-2"></script>
+  <script defer src="./assets/landing.js?v=20261203-symmetric-2"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -52,10 +52,14 @@
         <h1 id="hero-title"><span data-t="heroMain">Discover your next experience</span><br><span class="accent" data-t="heroAccent">in Portugal</span></h1>
         <p class="hero-lead" data-t="heroText">Meet Trailyo — a multilingual mobile app that brings events, local experiences, communities and hidden corners of Portugal together in one place.</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="#features"><span data-t="heroBtn">Explore the app</span><span aria-hidden="true">↗</span></a>
-          <a id="hero-store-ios" class="btn btn-appstore" href="#download"><img class="apple-mark" src="./assets/apple-white.svg" alt="" width="23" height="23"><span data-t="iosDownloadBtn">Download on the App Store</span></a>
-          <a id="hero-store-android" class="btn btn-appstore" href="https://play.google.com/store/apps/details?id=app.trailyo.trailyo" target="_blank" rel="noopener noreferrer"><span class="trailyo-google-icon" aria-hidden="true"></span><span data-t="androidDownloadBtn">Get it on Google Play</span></a>
-          <a class="btn btn-light" href="#preview"><span data-t="heroAlt">See the highlights</span><span aria-hidden="true">→</span></a>
+          <div class="hero-info-actions">
+            <a class="btn btn-primary" href="#features"><span data-t="heroBtn">Explore the app</span><span aria-hidden="true">↗</span></a>
+            <a class="btn btn-light" href="#preview"><span data-t="heroAlt">See the highlights</span><span aria-hidden="true">→</span></a>
+          </div>
+          <div class="hero-store-pair">
+            <a id="hero-store-ios" class="btn btn-appstore trailyo-store-pair-btn" href="https://apps.apple.com/us/app/trailyo-events-in-portugal/id6832330654" target="_blank" rel="noopener noreferrer"><img class="store-mark" src="/trailyo/assets/apple-white.svg" alt="" width="24" height="24"><span data-t="iosDownloadBtn">Download on the App Store</span></a>
+            <a id="hero-store-android" class="btn btn-appstore trailyo-store-pair-btn" href="https://play.google.com/store/apps/details?id=app.trailyo.trailyo" target="_blank" rel="noopener noreferrer"><img class="store-mark" src="/trailyo/assets/google-play.svg" alt="" width="24" height="24"><span data-t="androidDownloadBtn">Get it on Google Play</span></a>
+          </div>
         </div>
         <p class="tiny-note" data-t="heroNote">Discover in Portugal · English, Русский, Português</p>
       </div>
@@ -170,23 +174,13 @@
       <span class="eyebrow" data-t="downloadKicker">YOUR NEXT STORY STARTS HERE</span>
       <h2 data-t="downloadTitle">A whole world of “what’s next” in your pocket.</h2>
       <p data-t="downloadBody">Trailyo is available on the App Store and Google Play. Scan a QR code on your computer or tap to install on your phone.</p>
-      <div class="store-buttons">
-        <a id="store-android" class="store-btn store-ios" href="https://play.google.com/store/apps/details?id=app.trailyo.trailyo" target="_blank" rel="noopener noreferrer"><span class="trailyo-google-icon" aria-hidden="true"></span><span><small data-t="downloadOnThe">Download on the</small><strong data-t="googlePlay">Google Play</strong></span></a>
-        <a id="store-ios" class="store-btn store-ios" href="#download"><img class="apple-mark" src="./assets/apple-white.svg" alt="" width="28" height="28"><span><small data-t="downloadOnThe">Download on the</small><strong data-t="appStore">App Store</strong></span></a>
-      </div>
-      <a class="trailyo-ios-qr-link" id="trailyo-ios-qr-link" href="#download" aria-label="Scan QR to download Trailyo from the App Store">
-        <span id="trailyo-ios-qr" aria-hidden="true"></span>
-        <span class="trailyo-qr-caption" data-t="scanToInstall">Scan with your iPhone to download Trailyo</span>
-      </a>
-      <div class="trailyo-desktop-stores" aria-label="Trailyo app download options">
-        <div class="trailyo-desktop-store">
-          <a id="trailyo-desktop-ios-qr-link" class="trailyo-desktop-code" href="https://apps.apple.com/us/app/trailyo-events-in-portugal/id6832330654" target="_blank" rel="noopener noreferrer" aria-label="Trailyo App Store QR"><span id="trailyo-desktop-ios-qr"></span></a>
-          <a id="trailyo-desktop-ios-button" class="trailyo-desktop-store-btn" href="https://apps.apple.com/us/app/trailyo-events-in-portugal/id6832330654" target="_blank" rel="noopener noreferrer"><img src="./assets/apple-white.svg" width="22" height="22" alt=""><span data-t="iosDownloadBtn">Download on the App Store</span></a>
+      <div class="download-store-layout">
+        <a id="trailyo-desktop-ios-qr-link" class="trailyo-side-qr trailyo-side-qr-ios" href="https://apps.apple.com/us/app/trailyo-events-in-portugal/id6832330654" target="_blank" rel="noopener noreferrer" aria-label="Trailyo App Store QR"><span id="trailyo-desktop-ios-qr" class="trailyo-qr-slot"><img src="/assets/trailyo-appstore-qr.svg?v=20261203-symmetric-2" width="176" height="176" alt="Trailyo App Store QR"></span><span class="trailyo-side-caption">App Store</span></a>
+        <div class="store-buttons trailyo-store-pair">
+          <a id="store-ios" class="store-btn store-ios trailyo-store-pair-btn" href="https://apps.apple.com/us/app/trailyo-events-in-portugal/id6832330654" target="_blank" rel="noopener noreferrer"><img class="store-mark" src="/trailyo/assets/apple-white.svg" alt="" width="24" height="24"><span data-t="iosDownloadBtn">Download on the App Store</span></a>
+          <a id="store-android" class="store-btn store-ios trailyo-store-pair-btn" href="https://play.google.com/store/apps/details?id=app.trailyo.trailyo" target="_blank" rel="noopener noreferrer"><img class="store-mark" src="/trailyo/assets/google-play.svg" alt="" width="24" height="24"><span data-t="androidDownloadBtn">Get it on Google Play</span></a>
         </div>
-        <div class="trailyo-desktop-store">
-          <a id="trailyo-desktop-android-qr-link" class="trailyo-desktop-code" href="https://play.google.com/store/apps/details?id=app.trailyo.trailyo" target="_blank" rel="noopener noreferrer" aria-label="Trailyo Google Play QR"><span id="trailyo-desktop-android-qr"></span></a>
-          <a id="trailyo-desktop-android-button" class="trailyo-desktop-store-btn" href="https://play.google.com/store/apps/details?id=app.trailyo.trailyo" target="_blank" rel="noopener noreferrer"><span class="trailyo-google-icon" aria-hidden="true"></span><span data-t="androidDownloadBtn">Get it on Google Play</span></a>
-        </div>
+        <a id="trailyo-desktop-android-qr-link" class="trailyo-side-qr trailyo-side-qr-android" href="https://play.google.com/store/apps/details?id=app.trailyo.trailyo" target="_blank" rel="noopener noreferrer" aria-label="Trailyo Google Play QR"><span id="trailyo-desktop-android-qr" class="trailyo-qr-slot"><img src="/assets/trailyo-google-play-qr.svg?v=20261203-symmetric-2" width="176" height="176" alt="Trailyo Google Play QR"></span><span class="trailyo-side-caption">Google Play</span></a>
       </div>
       <small class="store-note" data-t="downloadNote">Available for Android and iPhone.</small>
       <div style="margin-top:27px"><a href="./manual/" style="font-weight:800;color:#14563f;text-decoration:underline;text-underline-offset:4px" data-t="helpLink">See the app guide</a></div>
@@ -200,8 +194,10 @@
         <a href="./" aria-label="Trailyo homepage"><img src="./assets/trailyo-logo.png" alt="Trailyo" width="140"></a>
         <p data-t="footerIntro">Discover experiences, places and people across Portugal.</p>
         <a class="contact" href="mailto:support@mynw.app">support@mynw.app</a>
-        <a id="footer-store-ios" class="footer-appstore-link" href="#download"><img src="./assets/apple-white.svg" alt="" width="19" height="19"><span data-t="iosDownloadBtn">Download for iPhone</span></a>
-        <a id="footer-store-android" class="footer-appstore-link" href="https://play.google.com/store/apps/details?id=app.trailyo.trailyo" target="_blank" rel="noopener noreferrer"><span class="trailyo-google-icon" aria-hidden="true"></span><span data-t="androidDownloadBtn">Get it on Google Play</span></a>
+        <div class="footer-store-pair">
+          <a id="footer-store-ios" class="footer-appstore-link trailyo-store-pair-btn" href="https://apps.apple.com/us/app/trailyo-events-in-portugal/id6832330654" target="_blank" rel="noopener noreferrer"><img class="store-mark" src="/trailyo/assets/apple-white.svg" alt="" width="24" height="24"><span data-t="iosDownloadBtn">Download on the App Store</span></a>
+          <a id="footer-store-android" class="footer-appstore-link trailyo-store-pair-btn" href="https://play.google.com/store/apps/details?id=app.trailyo.trailyo" target="_blank" rel="noopener noreferrer"><img class="store-mark" src="/trailyo/assets/google-play.svg" alt="" width="24" height="24"><span data-t="androidDownloadBtn">Get it on Google Play</span></a>
+        </div>
       </div>
       <div>
         <h3 data-t="footerExplore">Explore</h3>

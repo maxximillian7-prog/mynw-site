@@ -182,3 +182,31 @@
 /* Trailyo store release: the existing two desktop cards are retained. */
 .trailyo-google-icon{display:inline-block;width:21px;height:22px;flex:0 0 21px;background:conic-gradient(from 155deg at 40% 50%,#00c46d 0 35%,#19a7ff 35% 56%,#ffdc3b 56% 76%,#ff555a 76% 100%);clip-path:polygon(8% 0,100% 50%,8% 100%)}
 @media (hover:none) and (pointer:coarse){.download .trailyo-desktop-stores,.download .trailyo-ios-qr-link{display:none!important}.download .store-buttons{display:flex}}
+
+/* Trailyo: independent desktop QR positions and a single symmetric download pair. */
+.hero-actions{display:grid;gap:12px;max-width:530px}
+.hero-info-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.hero-store-pair,.trailyo-store-pair,.footer-store-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:100%;align-items:stretch}
+.trailyo-store-pair-btn{display:flex;justify-content:center;align-items:center;gap:9px;min-width:0!important;width:100%;min-height:54px;padding:10px 12px;text-align:center;white-space:normal!important;line-height:1.25;font-size:13px;font-weight:800}
+.trailyo-store-pair-btn .store-mark{display:block;width:24px;height:24px;flex:0 0 24px;object-fit:contain}
+.trailyo-store-pair-btn span{min-width:0}
+.footer-store-pair{gap:7px;margin-top:14px}.footer-store-pair .trailyo-store-pair-btn{margin:0;padding:8px 7px;font-size:11px;min-height:48px;gap:5px}.footer-store-pair .store-mark{width:18px;height:18px;flex-basis:18px}
+.download-store-layout{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-items:center;gap:18px;max-width:1040px;margin:32px auto 18px}
+.download .store-buttons.trailyo-store-pair{display:grid;width:min(100%,480px);margin:0}
+.trailyo-side-qr{display:none}
+.trailyo-qr-slot{display:block;width:100%;aspect-ratio:1}.trailyo-qr-slot>img{display:block;width:100%;height:100%;object-fit:contain}
+.trailyo-side-caption{font-size:12px;font-weight:800;color:#335e4e}
+@media(min-width:701px) and (hover:hover) and (pointer:fine){
+ .download-store-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px 24px;max-width:860px}
+ .trailyo-side-qr{display:flex;flex-direction:column;align-items:center;gap:8px;width:190px;padding:9px;background:white;border:1px solid #d7e7dc;border-radius:17px;box-shadow:0 12px 32px #20452d1b;text-decoration:none}
+ .trailyo-side-qr-ios{grid-column:1;grid-row:1;justify-self:start}
+ .trailyo-side-qr-android{grid-column:2;grid-row:1;justify-self:end}
+ .download .store-buttons.trailyo-store-pair{grid-column:1/-1;grid-row:2}
+ .trailyo-side-qr:focus-visible{outline:3px solid #ecb75f;outline-offset:4px}
+}
+@media(min-width:1040px) and (hover:hover) and (pointer:fine){
+ .download-store-layout{grid-template-columns:200px minmax(0,1fr) 200px;gap:26px;max-width:1040px}
+ .trailyo-side-qr-android{grid-column:3;grid-row:1}
+ .download .store-buttons.trailyo-store-pair{grid-column:2;grid-row:1}
+}
+@media(max-width:540px){.hero-store-pair,.trailyo-store-pair{gap:8px}.trailyo-store-pair-btn{min-height:54px;padding:9px 7px;gap:6px;font-size:12px}.trailyo-store-pair-btn .store-mark{width:20px;height:20px;flex-basis:20px}.footer-store-pair .store-mark{width:17px;height:17px;flex-basis:17px}}

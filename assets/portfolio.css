@@ -311,3 +311,10 @@ body.ecosystem{margin:0;background:#f7f9fc;color:var(--portfolio-text);font:16px
 
 .eco-trailyo-play-icon{width:21px;height:22px;display:inline-block;flex:0 0 21px;background:conic-gradient(from 155deg at 40% 50%,#00c46d 0 35%,#19a7ff 35% 56%,#ffdc3b 56% 76%,#ff555a 76% 100%);clip-path:polygon(8% 0,100% 50%,8% 100%)}
 @media (hover:none) and (pointer:coarse){.eco-trailyo-desktop-stores{display:none!important}.eco-trailyo-store-row{display:flex}}
+
+.eco-trailyo-store-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:min(100%,490px);align-items:stretch}
+.eco-trailyo-store-row .eco-trailyo-store-btn{width:100%;min-width:0;min-height:54px;padding:9px 8px;gap:7px;text-align:center;font-size:12px;white-space:normal;line-height:1.25}
+.eco-trailyo-store-row .eco-trailyo-store-btn img{width:22px;height:22px;flex:0 0 22px}
+.eco-trailyo-desktop-stores{display:none}
+@media(min-width:741px) and (hover:hover) and (pointer:fine){.eco-trailyo-desktop-stores{display:flex;justify-content:space-between;align-items:center;width:min(100%,490px);gap:10px;margin-top:18px}.eco-trailyo-desktop-qr{flex:0 1 176px;max-width:calc((100% - 10px)/2);height:auto;aspect-ratio:1}.eco-trailyo-desktop-qr .eco-qr-composite{width:100%;height:auto;aspect-ratio:1}}
+@media(max-width:740px),(hover:none),(pointer:coarse){.eco-trailyo-desktop-stores{display:none!important}.eco-trailyo-store-row{display:grid}}

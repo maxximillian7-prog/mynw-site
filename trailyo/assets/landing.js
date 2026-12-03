@@ -129,7 +129,7 @@
     document.querySelectorAll('.language-label').forEach(el=>el.setAttribute('aria-label',dict.langLabel));
     const menu=document.querySelector('.menu-toggle');
     if(menu)menu.setAttribute('aria-label',dict.menuLabel);
-    const qrLink=document.getElementById('trailyo-ios-qr-link');
+    const qrLink=document.getElementById('trailyo-desktop-ios-qr-link');
     if(qrLink)qrLink.setAttribute('aria-label',dict.scanToInstall);
     try{localStorage.setItem('trailyo_site_lang',code);}catch(_){}
     if(updateUrl){
@@ -161,7 +161,7 @@
     }catch(_){return null;}
   }
   const links=window.TRAILYO_STORE_LINKS||{};
-  for(const [id,key] of [['store-android','android'],['store-ios','ios'],['hero-store-ios','ios'],['trailyo-desktop-ios-button','ios'],['footer-store-ios','ios'],['hero-store-android','android'],['footer-store-android','android'],['trailyo-desktop-android-button','android'],['trailyo-desktop-android-qr-link','android']]){
+  for(const [id,key] of [['store-ios','ios'],['store-android','android'],['hero-store-ios','ios'],['hero-store-android','android'],['footer-store-ios','ios'],['footer-store-android','android'],['trailyo-desktop-ios-qr-link','ios'],['trailyo-desktop-android-qr-link','android']]){
     const el=document.getElementById(id);
     if(!el)continue;
     const link=safeLink(links[key]);
@@ -173,24 +173,11 @@
       el.addEventListener('click',e=>e.preventDefault());
     }
   }
-  const iosLink=safeLink(links.ios);
-  const qrLink=document.getElementById('trailyo-ios-qr-link');
-  const qrTarget=document.getElementById('trailyo-ios-qr');
-  const qrDesktop=document.getElementById('trailyo-desktop-ios-qr');
-  if(iosLink&&qrLink&&qrTarget&&typeof window.MyNowStoreQR==='function'){
-    qrLink.href=iosLink;
-    qrLink.target='_blank';
-    qrLink.rel='noopener noreferrer';
-    const markup=window.MyNowStoreQR('trailyo','/assets/trailyo-qr-icon.webp',
-      'Trailyo App Store download QR');
-    qrTarget.innerHTML=markup;
-    if(qrDesktop)qrDesktop.innerHTML=markup;
-  }else if(qrLink){
-    qrLink.hidden=true;
-  }
-  const androidQR=document.getElementById('trailyo-desktop-android-qr');
-  if(androidQR&&safeLink(links.android)&&typeof window.MyNowStoreQR==='function'){
-    androidQR.innerHTML=window.MyNowStoreQR('trailyo-android','/assets/trailyo-qr-icon.webp','Trailyo Google Play QR');
+  for(const [platform,qrApp] of [['ios','trailyo'],['android','trailyo-android']]){
+    const target=document.getElementById('trailyo-desktop-'+platform+'-qr');
+    if(target&&safeLink(links[platform])&&typeof window.MyNowStoreQR==='function'){
+      target.innerHTML=window.MyNowStoreQR(qrApp,'','Trailyo store QR');
+    }
   }
   setLanguage(initial,false);
 
