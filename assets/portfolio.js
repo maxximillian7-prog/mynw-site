@@ -8,7 +8,7 @@
   const URLS={
     nowwhat:{home:'/nowwhat/',guide:'/manual/',privacy:'/privacy/',terms:'/terms/',delete:'/delete-account/',support:'/support/',play:'https://play.google.com/store/apps/details?id=com.nowwhatapp.app'},
     nowcook:{home:'/nowcook/',play:'https://play.google.com/store/apps/details?id=com.nowapps.nowcook',guide:'/nowcook/manual/',privacy:'/nowcook/privacy/',terms:'/nowcook/terms/',delete:'/nowcook/delete-account/',support:'/nowcook/support/'},
-    nowgreen:{home:'/nowgreen/',play:'https://play.google.com/store/apps/details?id=com.nowapps.nowgreen',guide:'/nowgreen/manual/',privacy:'/nowgreen/privacy/',terms:'/nowgreen/terms/',delete:'/nowgreen/delete-account/',support:'/nowgreen/support/',ai:'/nowgreen/ai-data/',rights:'/nowgreen/data-rights/'},
+    nowgreen:{home:'/nowgreen/',play:'https://play.google.com/store/apps/details?id=com.nowapps.nowgreen',appStore:'https://apps.apple.com/pt/app/nowgreen-ai-plant-care/id6827701674',guide:'/nowgreen/manual/',privacy:'/nowgreen/privacy/',terms:'/nowgreen/terms/',delete:'/nowgreen/delete-account/',support:'/nowgreen/support/',ai:'/nowgreen/ai-data/',rights:'/nowgreen/data-rights/'},
     nowkids:{home:'/nowkids/',play:'https://play.google.com/store/apps/details?id=com.nowapps.nowkids',guide:'/nowkids/manual/',privacy:'/nowkids/privacy/',terms:'/nowkids/terms/',delete:'/nowkids/delete-account/',support:'/nowkids/support/',ai:'/nowkids/ai-safety/',rights:'/nowkids/data-rights/',parents:'/nowkids/parents/',safety:'/nowkids/child-safety/',community:'/nowkids/community/',permissions:'/nowkids/permissions/'}
   };
   const LOGOS={nowwhat:'/assets/brand/nowwhat-logo.webp',nowcook:'/assets/brand/nowcook-logo.webp',nowgreen:'/assets/brand/nowgreen-logo.webp?v=20261022-1',nowkids:'/assets/brand/nowkids-logo.webp'};
@@ -51,8 +51,12 @@
     const version=app==='nowwhat'?'20261015-1':'20261024-1';
     return '<img class="eco-play-qr" src="'+path+'?v='+version+'" width="170" height="170" loading="lazy" decoding="async" alt="'+E(TITLES[app])+' Google Play QR with app logo">';
   }
+  function storeButton(url,label){return '<a class="eco-button" href="'+E(url)+'" target="_blank" rel="noopener noreferrer">'+E(label)+' ↗</a>';}
   function downloadPanel(app,t){
     const u=URLS[app];if(!u.play)return '';
+    if(u.appStore){
+      return '<section class="eco-section eco-install" id="download"><div class="eco-container"><div class="eco-note eco-download-note"><div><div class="eco-section-eyebrow">Android · iOS</div><h2>'+TITLES[app]+'</h2><p>'+E(t[app].summary)+'</p><div class="eco-actions">'+storeButton(u.play,t.play)+storeButton(u.appStore,'App Store')+'</div></div><a class="eco-qr-link" href="'+u.play+'" target="_blank" rel="noopener noreferrer" aria-label="'+TITLES[app]+' Google Play QR">'+qrGraphic(app)+'</a></div></div></section>';
+    }
     return '<section class="eco-section eco-install" id="download"><div class="eco-container"><div class="eco-note eco-download-note"><div><div class="eco-section-eyebrow">'+TITLES[app]+' · Android</div><h2>'+E(t.play)+'</h2><p>'+E(t[app].summary)+'</p><a class="eco-button" href="'+u.play+'" target="_blank" rel="noopener noreferrer">'+E(t.play)+' ↗</a></div><a class="eco-qr-link" href="'+u.play+'" target="_blank" rel="noopener noreferrer" aria-label="'+TITLES[app]+' Google Play QR">'+qrGraphic(app)+'</a></div></div></section>';
   }
 
@@ -139,7 +143,7 @@
       '<a class="eco-back" href="/#apps">← '+E(t.allApps)+'</a>'+
       '<div class="eco-section-eyebrow">'+E(d.tag)+'</div><h1>'+TITLES[app]+'</h1>'+
       '<p class="eco-app-summary">'+E(d.summary)+'</p>'+tags(d.chips)+
-      '<div class="eco-actions">'+mainAction+'<a class="eco-button" href="'+u.guide+'">'+E(t.guide)+' →</a></div></div>'+
+      '<div class="eco-actions">'+mainAction+(u.appStore?storeButton(u.appStore,'App Store'):'')+'<a class="eco-button" href="'+u.guide+'">'+E(t.guide)+' →</a></div></div>'+
       '<div class="eco-app-visual"><div class="eco-app-promo">'+visual(app,'hero')+'<div class="eco-app-promo-logo">'+logo(app)+'</div></div><div class="eco-visual-float">'+E(floats)+'</div></div>'+
       '</div></section>'+
       '<section class="eco-section" id="about"><div class="eco-container"><div class="eco-section-eyebrow">'+E(t.about)+'</div>'+
