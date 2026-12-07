@@ -48,9 +48,15 @@ async function identity(request){
   const retrySeconds=Number.isFinite(seconds)&&seconds>0?Math.min(86400,seconds):0;
   await sql("UPDATE public.pr_buffer_api_backoff SET consecutive_limits=least(12,consecutive_limits+1),retry_after=greatest(retry_after,now()+make_interval(secs=>greatest($1::int,least(3600,300*power(2,least(consecutive_limits,4)))::int))),updated_at=now() WHERE scope='shared_buffer'",[Math.ceil(retrySeconds)]);
  }
+ async function reserveBufferBudget(query){
+ const write=/^\s*mutation\b/i.test(query);
+ const rows=await sql("INSERT INTO public.pr_buffer_request_budget_daily(day_utc,read_count,write_count) VALUES ((now() AT TIME ZONE 'UTC')::date,$1,$2) ON CONFLICT(day_utc) DO UPDATE SET read_count=pr_buffer_request_budget_daily.read_count+EXCLUDED.read_count,write_count=pr_buffer_request_budget_daily.write_count+EXCLUDED.write_count,updated_at=now() WHERE pr_buffer_request_budget_daily.read_count+EXCLUDED.read_count<=12 AND pr_buffer_request_budget_daily.write_count+EXCLUDED.write_count<=12 RETURNING day_utc",[write?0:1,write?1:0]);
+ if(!rows.length)throw rateError("Buffer: local daily API budget reached; request not sent");
+ }
  async function buffer(query,variables={}){
  if(!process.env.BUFFER_API_KEY)throw fail("Buffer API не подключён",503);
  if(await bufferCooldown())throw rateError("Buffer: API rate limit cooldown; request not sent");
+ await reserveBufferBudget(query);
  const r=await fetch("https://api.buffer.com",{method:"POST",headers:{
  "content-type":"application/json; charset=utf-8","authorization":"Bearer "+process.env.BUFFER_API_KEY
  },body:JSON.stringify({query,variables}),signal:AbortSignal.timeout(30000)});
@@ -261,7 +267,7 @@ async function reconcileInstagramPending(){
     await sql("UPDATE public.pr_instagram_publications SET updated_at=now() WHERE id=$1::uuid AND status='queued'",[p.id]);
    }
   }catch(e){if(e?.safeBufferRateLimit===true)return result;console.error("IG_CAPACITY_RECONCILE",String(e.message||e).slice(0,130))}
- const reposts=await sql("SELECT item_id,replacement_buffer_post_id,target_time FROM public.pr_instagram_retrofit_20261123 WHERE stage='scheduled_repost' AND target_time<now()-interval '10 minutes' AND updated_at<now()-interval '6 hours' ORDER BY updated_at LIMIT 1");
+ const reposts=await sql("SELECT item_id,replacement_buffer_post_id,target_time FROM public.pr_instagram_retrofit_20261123 WHERE stage='scheduled_repost' AND target_time<now()-interval '10 minutes' AND updated_at<now()-interval '6 hours' AND NOT EXISTS (SELECT 1 FROM public.pr_instagram_interleave_20261123 q WHERE q.item_id=pr_instagram_retrofit_20261123.item_id AND q.replacement_buffer_post_id=pr_instagram_retrofit_20261123.replacement_buffer_post_id AND q.state='scheduled') ORDER BY updated_at LIMIT 1");
  for(const r of reposts)try{
   const remote=await bufferPostStatus(r.replacement_buffer_post_id);
   if(String(remote?.status||"").toLowerCase()==="sent"){
@@ -350,10 +356,11 @@ async function scheduleWaitlisted(row,due){
  if(!remote?.post?.id||!isBufferQueued(remote.post.status)||remote.post.text!==finalCaption||
     !remote.post.dueAt||Math.abs(Date.parse(remote.post.dueAt)-Date.parse(due))>=60000)
     throw fail("Buffer did not confirm queued post: "+String(remote?.message||"unknown"),502);
- await sql("UPDATE public.pr_instagram_publications SET status='queued',caption=$2,buffer_post_id=$3,scheduled_for=$4::timestamptz,approved_by=COALESCE(approved_by,$5),approved_at=COALESCE(approved_at,now()),last_error=NULL,updated_at=now() WHERE id=$1::uuid AND status IN ('awaiting_approval','draft','failed') AND buffer_post_id IS NULL",
+ await sql("UPDATE public.pr_instagram_publications SET status='queued',caption=$2,buffer_post_id=$3,scheduled_for=$4::timestamptz,approved_by=COALESCE(approved_by,$5),approved_at=COALESCE(approved_at,now()),buffer_created_at=COALESCE(buffer_created_at,now()),last_error=NULL,updated_at=now() WHERE id=$1::uuid AND status IN ('awaiting_approval','draft','failed') AND buffer_post_id IS NULL",
   [row.publication_id,finalCaption,remote.post.id,due,row.queued_by||null]);
  await sql("UPDATE public.pr_instagram_waitlist_4slots SET state='scheduled',buffer_post_id=$2,target_time=$3::timestamptz,last_error=NULL,updated_at=now() WHERE item_id=$1::uuid AND state='dispatching'",
  [row.item_id,remote.post.id,due]);
+ await sql("INSERT INTO public.pr_instagram_delivery_events(publication_id,event_type,meta_object_id) VALUES($1::uuid,\'buffer_scheduled\',$2)",[row.publication_id,remote.post.id]).catch(()=>{});
  return {ok:true,id:remote.post.id,dueAt:due};
 }
 
@@ -833,7 +840,7 @@ async function retrofitInstagramBatch(limit=4){
 export default {async fetch(request){
  const url=new URL(request.url),origin=ALLOWED.has(request.headers.get("origin"))?request.headers.get("origin"):"";
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{"access-control-allow-origin":origin,"access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"Authorization,Content-Type","access-control-max-age":"600"}});
- if(["GET","POST"].includes(request.method)&&url.pathname==="/health"){const state={ok:true,service:"prbuffer",version:11,buffer_rate_limit_backoff:true,recovery_new_articles_only:true,category_stripe_buffer_in_place:true,category_stripe_storage_configured:Boolean(process.env.AWS_ACCESS_KEY_ID&&process.env.AWS_SECRET_ACCESS_KEY&&process.env.AWS_ENDPOINT_URL_S3),interleaved_old_replacements:true,rapid_old_replacement_one_per_minute:false,lisbon_slots:['08:00','13:00','18:00','23:00'],buffer_pending_cap:10,auto_refill:true,instagram_retrofit:true,instagram_image_delivery:"wikimedia_1600",token_configured:!!process.env.BUFFER_API_KEY,database_configured:!!process.env.DATABASE_URL,verification_secret_configured:!!process.env.PR_BUFFER_SETUP_SECRET};console.log("PRBUFFER_HEALTH",JSON.stringify(state));return json(state,200,origin)}
+ if(["GET","POST"].includes(request.method)&&url.pathname==="/health"){const state={ok:true,service:"prbuffer",version:12,buffer_rate_limit_backoff:true,recovery_new_articles_only:true,buffer_daily_read_budget:12,buffer_daily_write_budget:12,category_stripe_buffer_in_place:true,category_stripe_storage_configured:Boolean(process.env.AWS_ACCESS_KEY_ID&&process.env.AWS_SECRET_ACCESS_KEY&&process.env.AWS_ENDPOINT_URL_S3),interleaved_old_replacements:true,rapid_old_replacement_one_per_minute:false,lisbon_slots:['08:00','13:00','18:00','23:00'],buffer_pending_cap:10,auto_refill:true,instagram_retrofit:true,instagram_image_delivery:"wikimedia_1600",token_configured:!!process.env.BUFFER_API_KEY,database_configured:!!process.env.DATABASE_URL,verification_secret_configured:!!process.env.PR_BUFFER_SETUP_SECRET};console.log("PRBUFFER_HEALTH",JSON.stringify(state));return json(state,200,origin)}
  if(request.method==="POST"&&url.pathname==="/verify"){
   if(!process.env.PR_BUFFER_SETUP_SECRET||request.headers.get("x-pr-buffer-secret")!==process.env.PR_BUFFER_SETUP_SECRET)return json({error:"unauthorized"},401,origin);
   try{const r=await buffer('query{channel(input:{id:"'+CHANNEL+'"}){id name service}}'); const c=r.channel;return json({ok:!!c&&c.id===CHANNEL,channel_id:c?.id,name:c?.name,service:c?.service},200,origin)}
