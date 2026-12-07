@@ -28,7 +28,7 @@ test("Refill is locked to one post per run, then recovers ambiguous remote respo
  assert.match(code,/ORDER BY q\.ordinal LIMIT 1/);
  assert.match(code,/stage='dispatching'/);
  assert.match(code,/scheduled_old_reconciled/);
- assert.match(code,/state='needs_review'/);
+ assert.match(code,/safeRetry\?"waiting":"needs_review"/);
  assert.match(backend,/status='queued' AND buffer_post_id IS NOT NULL/);
 });
 test("Four fixed Portugal-local slots are advertised and refilled via server schedule",()=>{
@@ -36,4 +36,14 @@ test("Four fixed Portugal-local slots are advertised and refilled via server sch
  assert.match(frontend,/4 статьи в сутки/);
  assert.match(backend,/pr_next_portugal_publication_slot/);
  assert.match(backend,/url\.pathname==="\x2Finternal\x2Frefill"/);
+});
+
+test("Recovery caps read and mutation requests separately, and does not poll published posts",()=>{
+ assert.match(backend,/async function reserveBufferBudget/);
+ assert.match(backend,/ON CONFLICT\(day_utc\) DO UPDATE/);
+ assert.match(backend,/read_count\+EXCLUDED\.read_count<=12/);
+ assert.match(backend,/write_count\+EXCLUDED\.write_count<=12/);
+ assert.match(backend,/await reserveBufferBudget\(query\)/);
+ assert.match(backend,/\["queued","draft","publishing"\]\.includes\(row.status\)/);
+ assert.match(backend,/const oldBlocked=true/);
 });
