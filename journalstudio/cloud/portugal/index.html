@@ -782,17 +782,30 @@ function renderHistory(data){
  const events=[...(data.comments||[]).map(x=>({kind:"Комментарий",when:x.created_at,desc:x.body})),...(data.revisions||[]).map(x=>({kind:x.action,when:x.created_at,desc:x.note||""}))].sort((a,b)=>String(b.when).localeCompare(String(a.when))).slice(0,30);
  $("historyArea").innerHTML=events.length?events.map(x=>'<div class="entry"><b>'+escapeHtml(x.kind)+'</b><small>'+escapeHtml(iso(x.when))+'</small><div>'+escapeHtml(x.desc)+'</div></div>').join(""):'<p class="secondary">История редакционных решений появится здесь.</p>';
 }
+/* PT_LABELED_LINKS_V1: explicit HTTPS links; never interpret arbitrary HTML. */
+function articleLinkParts(value){
+ const s=String(value||""),parts=[];
+ const regex=/<a\s+href\s*=\s*(?:"(https:\/\/[^"\s<>]+)"|'(https:\/\/[^'\s<>]+)')\s*>([^<\r\n]{1,300})<\/a\s*>|\[([^\]\r\n]{1,300})\]\((https:\/\/[^\s<>()]+)\)|(https:\/\/[^\s<>"']+)/gi;
+ let cursor=0,m;
+ while((m=regex.exec(s))){
+  if(m.index>cursor)parts.push({text:s.slice(cursor,m.index)});
+  const explicit=!!(m[1]||m[2]||m[5]),label=m[3]||m[4];
+  const raw=m[1]||m[2]||m[5]||m[6],url=explicit?raw:raw.replace(/[.,;!?]+$/,"");
+  const prefix=s.slice(cursor,m.index);
+  parts.push({text:explicit?label:/(?:файл|фото|изображение)\s*:\s*$/i.test(prefix)?"Фото":/(?:билет|бронирование)\s*:\s*$/i.test(prefix)?"Билеты":"Ссылка",url,original:m[0]});
+  if(!explicit&&url.length<raw.length)parts.push({text:raw.slice(url.length)});
+  cursor=regex.lastIndex;
+ }
+ if(cursor<s.length)parts.push({text:s.slice(cursor)});
+ return parts;
+}
 function renderRichArticleText(value){
+ const formatPlain=s=>escapeHtml(s)
+  .replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>")
+  .replace(/(^|[^*])\*([^*\n]+)\*(?=[^*]|$)/g,"$1<em>$2</em>")
+  .replace(/\n/g,"<br>");
  return String(value||"").split(/\n\s*\n/).filter(Boolean).map(paragraph=>{
-  const safe=String(paragraph).split(/(https:\/\/[^\s<>"']+)/g).map(piece=>{
-   if(!piece.startsWith("https://"))return escapeHtml(piece);
-   const url=piece.replace(/[.,;!?]+$/,"");
-   return previewLink("Ссылка",url)+escapeHtml(piece.slice(url.length));
-  }).join("");
-  const formatted=safe
-   .replace(/\*\*([^*\n]+)\*\*/g,"<strong>$1</strong>")
-   .replace(/(^|[^*])\*([^*\n]+)\*(?=[^*]|$)/g,"$1<em>$2</em>")
-   .replace(/\n/g,"<br>");
+  const formatted=articleLinkParts(paragraph).map(part=>part.url?previewLink(part.text,part.url):formatPlain(part.text)).join("");
   const hasPlainSubtitle=/^[^\n]{4,100}[.!?:]\n/.test(paragraph);
   const result=hasPlainSubtitle?formatted.replace(/^([^<]+)<br>/,'<strong class="sectionSubtitle">$1</strong>'):formatted;
   return '<p class="richParagraph">'+result+'</p>';
@@ -1444,7 +1457,7 @@ async function start(){
   if(!root.dataset.ptInlineBound){root.dataset.ptInlineBound='yes';root.addEventListener('click',click,true);root.addEventListener('keydown',keys,true);}
  }
  function click(ev){if(!enabled()||ev.target.closest('button,textarea,input,a,[contenteditable]'))return;const target=ev.target.closest('[data-inline-edit]');if(!target)return;ev.preventDefault();ev.stopImmediatePropagation();edit(target,target.dataset.inlineEdit);}
- function keys(ev){if(!enabled()||!['Enter',' '].includes(ev.key)||ev.target.closest('button,textarea,input'))return;const target=ev.target.closest('[data-inline-edit]');if(!target)return;ev.preventDefault();ev.stopImmediatePropagation();edit(target,target.dataset.inlineEdit);}
+ function keys(ev){if(!enabled()||!['Enter',' '].includes(ev.key)||ev.target.closest('button,textarea,input,a'))return;const target=ev.target.closest('[data-inline-edit]');if(!target)return;ev.preventDefault();ev.stopImmediatePropagation();edit(target,target.dataset.inlineEdit);}
  function edit(target,key){const field=$e(key);if(!names[key]||!field||field.disabled)return;
   if(active){if(active.key===key){active.textarea.focus();return;}active.apply();target=$e('livePreview')?.querySelector('[data-inline-edit="'+key+'"]');if(!target)return;}
   const box=document.createElement('div');box.className='pt-inline-form';

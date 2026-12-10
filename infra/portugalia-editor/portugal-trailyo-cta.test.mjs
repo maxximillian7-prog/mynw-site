@@ -19,3 +19,26 @@ test("Afisha preview matches both store links and excludes old footer",()=>{
  assert.ok(render.indexOf("Больше событий в Trailyo: '+previewLink")<render.indexOf("Наш канал в '+previewLink"));
  assert.ok(render.includes('class="pt-instagram-cta"'));
 });
+
+import vm from "node:vm";
+import {embeddedLinks} from "./prpublish.mjs";
+const channel="https://t.me/pt_ryadom",share="https://t.me/share/url?url=https%3A%2F%2Ft.me%2Fpt_ryadom";
+test("Telegram labeled links preserve words and share destination in rich message",()=>{
+ assert.deepEqual(embeddedLinks('Канал <a href="'+channel+'">Португалия рядом</a> · [Поделиться]('+share+')'),[
+  "Канал ",{type:"url",text:"Португалия рядом",url:channel}," · ",{type:"url",text:"Поделиться",url:share}
+ ]);
+ assert.equal(embeddedLinks('<a href="javascript:alert(1)">bad</a>'),'<a href="javascript:alert(1)">bad</a>');
+});
+test("Editor preview renders labeled links safely in final and inline previews",()=>{
+ const ctx={URL,escapeHtml:x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))};
+ vm.createContext(ctx);
+ vm.runInContext(preview.slice(preview.indexOf("function articleLinkParts("),preview.indexOf("function previewFooterLine(")),ctx);
+ const rendered=ctx.renderRichArticleText('Канал <a href="'+channel+'">Португалия рядом</a> · [Поделиться]('+share+')');
+ assert.ok(rendered.includes('href="'+channel+'"'));
+ assert.ok(rendered.includes('href="'+share+'"'));
+ assert.ok(rendered.includes('>Португалия рядом</a>'));
+ assert.ok(rendered.includes('>Поделиться</a>'));
+ assert.ok(!rendered.includes("&lt;a href"));
+ assert.ok(ctx.renderRichArticleText('<img src=x onerror=alert(1)>').includes("&lt;img"));
+ assert.ok(!ctx.renderRichArticleText('<a href="javascript:alert(1)">bad</a>').includes('<a href="javascript:'));
+});
