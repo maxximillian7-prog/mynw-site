@@ -137,6 +137,7 @@ input[type=search]{width:100%} .filters select{width:100%}
 .pt-post-nav-preview a:first-child{border-bottom-left-radius:9px}
 .pt-post-nav-preview a:last-child{border-bottom-right-radius:9px}
 .pt-post-nav-preview a:hover{background:#d7f1e8}
+.pt-share-pending{display:block;width:100%;text-align:center;background:#f5fbf8;color:#16817d;font-size:16px;font-weight:800;padding:13px 8px;cursor:default}
 
 .pt-phone-bottom{background:#fff;border-top:1px solid #e2e9e7;height:51px;display:flex;justify-content:space-around;align-items:center;color:#7c9692;font-size:15px}
 .pt-photo-prompt{min-height:160px;display:grid;place-items:center;padding:20px;text-align:center;color:#597c76;font-size:12px}
@@ -850,6 +851,13 @@ function previewEventMetadata(event){
  const url="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(key);
  return dateLine+'<p class="richParagraph"><strong>'+previewLink("📍 "+loc,url)+'</strong></p>';
 }
+// Exact post link is created after Telegram supplies the message ID.
+function articleSharePreview(i,publications){
+ const afisha=i.source_code==="trailyo_events",dest=afisha?"afisha":"main",handle=afisha?"pt_afisha":"pt_ryadom";
+ const sent=(publications||[]).find(p=>p.destination_code===dest&&p.status==="sent"&&Number.isSafeInteger(Number(p.telegram_message_id))&&Number(p.telegram_message_id)>0);
+ const share=sent?previewLink("↗ Поделиться статьёй","https://t.me/share/url?url="+encodeURIComponent("https://t.me/"+handle+"/"+Number(sent.telegram_message_id))):'<span class="pt-share-pending" title="Точная ссылка появится после публикации в Telegram">↗ Поделиться статьёй</span>';
+ return '<nav class="pt-post-nav-preview" aria-label="Кнопки после публикации">'+(afisha?"":'<a href="https://t.me/pt_afisha" target="_blank" rel="noopener noreferrer">🎭 АФИША</a><a href="https://t.me/pt_ryadom_chat" target="_blank" rel="noopener noreferrer">💬 ЧАТ</a>')+share+'</nav>';
+}
 function renderTelegramMessage(text,isAfisha=false,event=null,approvedPhotoUrl=null){
  const content=String(text||"").trim();
  const idx=content.lastIndexOf("\n\nИсточник: ");
@@ -974,8 +982,7 @@ function renderPreview(){
  const catName=categories.find(x=>x.code===i.primary_category)?.name_ru||"Статья";
  const image=img?'<img class="pt-chat-cover" loading="lazy" src="'+escapeHtml(img.public_url)+'" alt="Обложка публикации">':'<div class="pt-photo-prompt">▧ Для статьи ещё нет выбранной фотографии</div>';
  const timestamp='<div class="pt-message-footer">22:42 · ✓</div>';
- const mainNavPreview=i.source_code!=="trailyo_events"?
-   '<nav class="pt-post-nav-preview" aria-label="Кнопки после публикации"><a href="https://t.me/pt_afisha" target="_blank" rel="noopener noreferrer">🎭 АФИША</a><a href="https://t.me/pt_ryadom_chat" target="_blank" rel="noopener noreferrer">💬 ЧАТ</a></nav>':"";
+ const mainNavPreview=articleSharePreview(i,current?.publications);
   const richBubble='<article class="pt-chat-post" style="--pt-category-accent:'+accent+'">'+image+'<div class="pt-chat-body">'+renderTelegramMessage(full,i.source_code==="trailyo_events",i.trailyo_event,img?.public_url||i.photo_url)+'</div>'+timestamp+mainNavPreview+'</article>';
  $("categoryTagPreview").textContent=tag||"Не определён — выпуск заблокирован";
  for(const [id,mode] of [["modePhone","phone"],["modeInstagram","instagram"],["modeArticle","article"]]){
@@ -1707,7 +1714,7 @@ async function start(){
    const actual=!dirty&&i.telegram_text?String(i.telegram_text):local;
    const html=renderTelegramMessage(actual,i.source_code==='trailyo_events',i.trailyo_event,realPhoto);
    render.innerHTML='<div class="pt-final-telegram"><div class="pt-chat-post">'+(realPhoto?'<img src="'+escapeHtml(realPhoto)+'" alt="Фотография, используемая при публикации">':'<div class="pt-photo-prompt">Обложка не указана</div>')+
-      '<div class="pt-chat-body">'+html+'</div><div class="pt-message-footer">Telegram · вид сообщения</div></div></div>';
+      '<div class="pt-chat-body">'+html+'</div><div class="pt-message-footer">Telegram · вид сообщения</div>'+articleSharePreview(i,current?.publications)+'</div></div>';
    if(!i.telegram_text)warnings.push('В редакторе отсутствует серверная версия сообщения. Финальный текст будет собран сервером после утверждения.');
   }else{
    const approved=realPhoto&&instagramReadyPhoto();
