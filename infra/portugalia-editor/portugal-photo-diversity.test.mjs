@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {chooseCoverDirection,coverPrompt} from "./prphoto.mjs";
+import {chooseCoverDirection,coverPrompt,validateManualImage} from "./prphoto.mjs";
+import jpeg from "./vendor/jpeg-js/index.cjs";
 
 const ARTICLE=(headline,category,story)=>{
  const title=headline;
@@ -56,4 +57,14 @@ test("A run of articles avoids repeating the last selected visual concept",()=>{
  const firstAngles=directions.slice(0,9).map(x=>x.angleId);
  assert.ok(new Set(firstAngles).size>=3);
  assert.ok(new Set(directions.map(x=>x.sceneId)).size>=10);
+});
+
+test("Manual upload accepts real bounded JPEG and rejects non-JPEG, truncated and oversized input",()=>{
+ const w=320,h=240,rgba=Buffer.alloc(w*h*4,255);
+ const image=jpeg.encode({data:rgba,width:w,height:h},85).data;
+ const data="data:image/jpeg;base64,"+Buffer.from(image).toString("base64");
+ assert.deepEqual(validateManualImage(data),Buffer.from(image));
+ assert.throws(()=>validateManualImage("data:image/png;base64,AAAA"));
+ assert.throws(()=>validateManualImage("data:image/jpeg;base64,"+Buffer.from(image.subarray(0,image.length-2)).toString("base64")));
+ assert.throws(()=>validateManualImage("data:image/jpeg;base64,"+"A".repeat(3_000_001)));
 });

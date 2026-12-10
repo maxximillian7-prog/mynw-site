@@ -142,6 +142,7 @@ async function selectApproved(id,mediaId){
  const isTrailyo=a.media_type==="brand_generic"&&a.generation_model==="trailyo_existing_image_reference";
  const rights=isTrailyo?"unverified":(["owned_original","generated_illustration"].includes(a.media_type)?"owned":"cc_licensed");
  await db("UPDATE pr_items SET photo_url=$2,photo_rights=$3,photo_attribution=$4,photo_license=$5,photo_licence_url=$6,updated_at=now() WHERE id=$1::uuid",[id,a.public_url,rights,a.attribution,isTrailyo?"Изображение из Trailyo; лицензия не проверялась":a.media_type==="generated_illustration"?"AI-generated photorealistic image; not documentary":details[0]||null,isTrailyo?a.public_url:a.media_type==="generated_illustration"?null:details[1]||null]);
+ if(["editor_uploaded_photo_v1","editor_uploaded_ai_v1"].includes(a.generation_model))await db("UPDATE pr_story_drafts SET image_needed=true,image_choice=$2,image_exception_reason=NULL,updated_at=now() WHERE item_id=$1::uuid AND status IN ('draft','ready_for_review','needs_facts')",[id,a.media_type]);
  return {selected:true,media_id:mediaId,photo_url:a.public_url};
 }
 
@@ -384,6 +385,44 @@ function jpegDimensions(bytes){
   }
   return null;
 }
+
+/* PT_MANUAL_PHOTO_UPLOAD_V1 */
+export function validateManualImage(raw){
+ if(typeof raw!=="string"||raw.length>3_000_000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(raw))
+  throw bad("Нужен JPEG до 2 МБ",422);
+ const encoded=raw.slice("data:image/jpeg;base64,".length),bytes=Buffer.from(encoded,"base64"),size=jpegDimensions(bytes);
+ if(bytes.toString("base64")!==encoded||bytes.length<512||bytes.length>2_000_000||
+    bytes[0]!==255||bytes[1]!==216||bytes[bytes.length-2]!==255||bytes[bytes.length-1]!==217||
+    !size||size.w<240||size.h<240||size.w>2400||size.h>2400)
+  throw bad("Некорректный JPEG или размер изображения",422);
+ return bytes;
+}
+async function boundedUploadJson(req){
+ const limit=3_100_000;
+ if(Number(req.headers.get("content-length")||0)>limit)throw bad("Файл слишком большой",413);
+ if(!req.body)throw bad("Нет файла");
+ const reader=req.body.getReader(),chunks=[];let total=0;
+ try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>limit){await reader.cancel();throw bad("Файл слишком большой",413)}chunks.push(value)}}
+ finally{reader.releaseLock()}
+ try{return JSON.parse(Buffer.concat(chunks,total).toString("utf8"))}catch{throw bad("Некорректный запрос",400)}
+}
+async function uploadManualPhoto(body){
+ if(!body||body.rights_confirmed!==true||!["owned","ai"].includes(body.kind))
+  throw bad("Укажите тип изображения и подтвердите право использования",422);
+ const bytes=validateManualImage(body.data_url);
+ const draft=await checkItem(body.item_id),itemId=body.item_id;
+ const ai=body.kind==="ai",kind=ai?"generated_illustration":"owned_original",model=ai?"editor_uploaded_ai_v1":"editor_uploaded_photo_v1";
+ const [counter]=await db("SELECT count(*)::int AS n FROM pr_media_assets WHERE item_id=$1::uuid AND generation_model IN ('editor_uploaded_ai_v1','editor_uploaded_photo_v1') AND created_at>now()-interval '24 hours'",[itemId]);
+ if(Number(counter?.n||0)>=15)throw bad("Лимит: 15 ручных загрузок на статью за сутки",429);
+ const mediaId=randomUUID(),key="manual-covers/"+itemId+"/"+mediaId+".jpg";
+ const url=await putCover(key,bytes);
+ const attribution=ai?"AI-иллюстрация · загружена редактором «Португалия рядом»":"Фото редакции «Португалия рядом»";
+ const license=ai?"AI-generated editorial illustration, manually uploaded; editor confirmed right to use; not documentary":"Original editorial photograph; uploader confirmed ownership and publication rights";
+ const rows=await db("INSERT INTO pr_media_assets(id,item_id,story_id,media_type,generation_model,storage_bucket,storage_key,public_url,attribution,license_details,rights_verified,illustration_label_required,status) SELECT $1::uuid,i.id,d.id,$4,$5,$6,$7,$8,$9,$10,true,$11,'candidate' FROM pr_items i JOIN pr_story_drafts d ON d.item_id=i.id WHERE i.id=$2::uuid AND d.id=$3::uuid AND i.status='candidate' AND d.status IN ('draft','ready_for_review','needs_facts') RETURNING id",[mediaId,itemId,draft.draft_id,kind,model,BKT,key,url,attribution,license,ai]);
+ if(!rows.length)throw bad("Статья изменилась во время загрузки. Откройте её снова.",409);
+ return {media_id:mediaId,photo_url:url,media_type:kind,needs_approval:true};
+}
+
 async function uploadInstagramCover(itemId,raw,headline,variant,designVersion){
   if(!uuid(itemId)||typeof raw!=="string"||raw.length>3_200_000||
      !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(raw))
@@ -412,10 +451,11 @@ async function uploadInstagramCover(itemId,raw,headline,variant,designVersion){
 
 export default {async fetch(req){const origin=req.headers.get("origin")||"",ok=hosts.has(origin),u=new URL(req.url);
 if(req.method==="OPTIONS")return new Response(null,{status:204,headers:{"access-control-allow-origin":ok?origin:"null","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"authorization,content-type"}});
-if(u.pathname==="/health")return result({ok:true,service:"prphoto",version:12,visual_policy:"PT_VISUAL_RULE_V2_CATEGORY_STRIPES",anti_repetition_history_days:35,image_provider:"openai",image_model:AI_COVER_MODEL,openai_key_configured:Boolean(process.env.OPENAI_API_KEY),storage_configured:Boolean(process.env.AWS_ACCESS_KEY_ID&&process.env.AWS_SECRET_ACCESS_KEY&&process.env.AWS_ENDPOINT_URL_S3),medium_generation_configured:Boolean(process.env.OPENAI_API_KEY&&process.env.AWS_ACCESS_KEY_ID&&process.env.AWS_SECRET_ACCESS_KEY&&process.env.AWS_ENDPOINT_URL_S3)},200,ok?origin:"");
+if(u.pathname==="/health")return result({ok:true,service:"prphoto",version:13,manual_upload:true,visual_policy:"PT_VISUAL_RULE_V2_CATEGORY_STRIPES",anti_repetition_history_days:35,image_provider:"openai",image_model:AI_COVER_MODEL,openai_key_configured:Boolean(process.env.OPENAI_API_KEY),storage_configured:Boolean(process.env.AWS_ACCESS_KEY_ID&&process.env.AWS_SECRET_ACCESS_KEY&&process.env.AWS_ENDPOINT_URL_S3),medium_generation_configured:Boolean(process.env.OPENAI_API_KEY&&process.env.AWS_ACCESS_KEY_ID&&process.env.AWS_SECRET_ACCESS_KEY&&process.env.AWS_ENDPOINT_URL_S3)},200,ok?origin:"");
 if(!ok)return result({error:"Forbidden origin"},403);
 try{await auth(req);if(req.method==="GET"&&u.pathname==="/api/search"){const q=(u.searchParams.get("q")||"").trim();if(q.length<3||q.length>100)throw bad("Введите запрос 3–100 символов");return result(await searchAll(q),200,origin);}
 if(req.method==="POST"&&u.pathname==="/api/attach"){const raw=await req.text();if(raw.length>1500)throw bad("Слишком длинный запрос");const body=JSON.parse(raw||"{}");return result(body.provider==="openverse"?await attachOpenverse(body.item_id,body.image_id):await attach(body.item_id,body.file_title),200,origin);}
+if(req.method==="POST"&&u.pathname==="/api/manual-upload"){return result(await uploadManualPhoto(await boundedUploadJson(req)),200,origin);}
 if(req.method==="POST"&&u.pathname==="/api/import"){const raw=await req.text();if(raw.length>2500)throw bad("Слишком длинный запрос");return result(await importFromStock(JSON.parse(raw||"{}")),200,origin);}
 if(req.method==="POST"&&u.pathname==="/api/select"){const raw=await req.text();if(raw.length>1200)throw bad("Слишком длинный запрос");const b=JSON.parse(raw||"{}");return result(await selectApproved(b.item_id,b.media_id),200,origin);}
 if(req.method==="GET"&&u.pathname==="/api/instagram/source"){
