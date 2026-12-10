@@ -424,6 +424,17 @@ body.studio-embedded .workspace{padding:13px}}
  <div class="card" id="photoPanel"><h3>④ Фотографии — быстро выбрать и заменить</h3>
   <p class="secondary">Нажмите на фотографию для мгновенного просмотра. Затем подтвердите выбранную обложку. До утверждения редактором изображение остаётся кандидатом.</p>
   <div id="mediaArea" class="secondary">Изображений нет</div>
+  <section class="pt-search-commons" id="manualPhotoPanel">
+   <strong>📎 Добавить своё изображение</strong>
+   <p class="secondary">Выберите файл с компьютера или телефона, перетащите его сюда или вставьте из буфера обмена. JPG, PNG, WebP до 20 МБ. Файл сохраняется в галерее, без автоматической публикации.</p>
+   <div id="manualPhotoDrop" tabindex="0" role="group" aria-label="Область загрузки фото" style="border:2px dashed #b6d2ca;border-radius:10px;padding:12px">
+    <input type="file" id="manualPhotoFile" accept="image/jpeg,image/png,image/webp" class="input" aria-label="Выбрать файл изображения">
+    <div id="manualPhotoName" class="secondary" role="status">Файл не выбран</div>
+   </div>
+   <div class="field"><label for="manualPhotoKind">Тип изображения</label><select id="manualPhotoKind"><option value="">Выберите тип</option><option value="owned">Моё собственное фото</option><option value="ai">AI-иллюстрация</option></select></div>
+   <label class="secondary"><input type="checkbox" id="manualPhotoRights"> Подтверждаю право использовать это изображение в журнале.</label>
+   <div class="btns" style="margin-top:8px"><button class="btn primary" type="button" id="manualPhotoUpload">↑ Добавить фото</button><span class="secondary" id="manualPhotoStatus" role="status"></span></div>
+  </section>
   <div class="pt-search-commons">
    <strong>Поиск бесплатных фотографий</strong>
    <p class="secondary">Один поиск по доступным открытым фотоколлекциям. Результаты объединяются, повторяющиеся фото скрываются. Источник, автор и лицензия показываются у каждого изображения.</p>
@@ -586,7 +597,7 @@ function fill(item){const i=item.article;
  $("approvalWarning").textContent=me?.user?.role==="owner"
  ? (isApproved&&!i.intake_ready?"Утверждено лично владельцем с исключениями: "+reasons.join("; ")+". Правила приёмки не менялись. При необходимости можно повторно поставить утверждённый материал в очередь.":i.intake_ready?"Приёмка пройдена. Одно нажатие «Утвердить» сохранит решение и запланирует публикацию.":"Приёмка не пройдена: "+(reasons.join("; ")||"есть замечания")+". Нажатие «Утвердить» зафиксирует исключения под ответственность владельца и попытается запланировать публикацию. Если отсутствует пригодный текст или фотография, материал будет утверждён, но не отправлен.")
  : (i.intake_ready?"Техническая приёмка пройдена.":"Приёмка не пройдена: "+reasons.join("; "));
- dirty=false;instagramCaptionCached="";renderMedia(item.media);renderHistory(item);renderPreview();refreshInstagramState(i.id);
+ dirty=false;instagramCaptionCached="";syncManualPhoto(i);renderMedia(item.media);renderHistory(item);renderPreview();refreshInstagramState(i.id);
  // Always render the Instagram art preview when a draft opens, even if Telegram tab is selected.
  if(window.PtIgCover)window.PtIgCover.onPreview();
 }
@@ -622,14 +633,22 @@ function renderMedia(media){
   '<img loading="lazy" src="'+escapeHtml(m.public_url)+'" alt="Вариант обложки">'+
   '<span>'+(m.generation_model==="trailyo_existing_image_reference"?"🎭 Фото Trailyo · ":m.media_type==='generated_illustration'?'📷 AI-изображение · ':'')+(m.status==="approved"?"✓ Утверждено":"● На проверке")+'</span></button>';
  }).join("")+'</div><div class="pt-photo-row"><span class="secondary">'+(chosen?chosen.status==="approved"?"✓ Выбрано утверждённое фото":"Выбрано фото-кандидат":"Выберите обложку")+'</span>'+
- ((canChange||canApproveExisting)&&chosen?.status==="candidate"?'<button type="button" class="btn primary" id="applySelectedPhoto">✓ Утвердить выбранное</button>':"")+
+ ((canChange||canApproveExisting)&&chosen?.status==="candidate"?'<button type="button" class="btn primary" id="applySelectedPhoto">'+(isManualMedia(chosen)?"✓ Утвердить и сделать обложкой":"✓ Утвердить выбранное")+'</button>':"")+
  (canChange&&chosen?.status==="approved"&&chosen.public_url!==current?.article?.photo_url?'<button type="button" class="btn primary" id="setApprovedCover">✓ Сделать обложкой</button>':"")+
  '</div>'+(chosen?.public_url?'<div class="faint">'+(chosen.generation_model==="trailyo_existing_image_reference"?'Права на использование не проверены · ':'')+'<a href="'+escapeHtml(chosen.public_url)+'" target="_blank" rel="noopener noreferrer">Фото</a></div>':"");
  area.querySelectorAll("[data-media-preview]").forEach(button=>button.onclick=()=>{previewPhotoId=button.dataset.mediaPreview;renderMedia(current?.media);renderPreview();});
  const apply=$("applySelectedPhoto");
  if(apply)apply.onclick=async()=>{const selected=choosePreviewPhoto();if(!selected)return;
   apply.disabled=true;
-  try{await sendAction("approve_media",{media_id:selected.id});}
+  try{
+   if(!isManualMedia(selected)){await sendAction("approve_media",{media_id:selected.id});return}
+   if(dirty)throw Error("Сначала сохраните изменения текста");
+   const id=current.article.id;
+   await call("/api/action",{method:"POST",body:{item_id:id,action:"approve_media",media_id:selected.id}});
+   await photoCall("/api/select",{method:"POST",body:{item_id:id,media_id:selected.id}});
+   if(current?.article?.id===id&&!dirty){previewPhotoId=selected.id;await refreshSelected()}
+   toast("Фото утверждено и сохранено как обложка. Публикация не выполнялась.");
+  }catch(e){toast(e.message,true)}
   finally{if(apply.isConnected)apply.disabled=false}
  };
  const cover=$("setApprovedCover");
@@ -641,6 +660,70 @@ function renderMedia(media){
    await refreshSelected();toast("Обложка сохранена и будет использована в Telegram.");
   }catch(e){toast(e.message,true)}
  };
+}
+
+
+/* PT_MANUAL_PHOTO_UPLOAD_V1 */
+let manualPhotoFile=null,manualPhotoItem=null,manualPhotoBusy=false;
+function isManualMedia(m){return ["editor_uploaded_ai_v1","editor_uploaded_photo_v1"].includes(m?.generation_model)}
+function canUploadManualPhoto(){return !!me?.user?.edit&&current?.article?.status==="candidate"&&["draft","ready_for_review","needs_facts"].includes(current?.article?.editorial_status)}
+function syncManualPhoto(i){
+ if(manualPhotoItem!==i.id){manualPhotoItem=i.id;manualPhotoFile=null;$("manualPhotoFile").value="";$("manualPhotoKind").value="";$("manualPhotoRights").checked=false;$("manualPhotoName").textContent="Файл не выбран";$("manualPhotoStatus").textContent=""}
+ const can=canUploadManualPhoto()&&!manualPhotoBusy;
+ for(const id of ["manualPhotoFile","manualPhotoKind","manualPhotoRights"])$(id).disabled=!can;
+ $("manualPhotoUpload").disabled=!(can&&manualPhotoFile&&$("manualPhotoKind").value&&$("manualPhotoRights").checked);
+}
+function pickManualPhoto(file){
+ if(!canUploadManualPhoto()||manualPhotoBusy||!file)return;
+ if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size<1||file.size>20*1024*1024){
+  manualPhotoFile=null;$("manualPhotoFile").value="";$("manualPhotoName").textContent="Файл не выбран";$("manualPhotoStatus").textContent="Выберите JPG, PNG или WebP до 20 МБ.";
+ }else{
+  manualPhotoFile=file;$("manualPhotoName").textContent=(file.name||"Изображение из буфера")+" · "+Math.ceil(file.size/1024)+" КБ";$("manualPhotoStatus").textContent="";
+ }
+ syncManualPhoto(current.article);
+}
+async function manualPhotoJpeg(file){
+ let image,url;
+ try{
+  try{image=await createImageBitmap(file,{imageOrientation:"from-image"})}
+  catch{url=URL.createObjectURL(file);image=new Image();image.src=url;await image.decode()}
+  const w=image.width,h=image.height;
+  if(!w||!h||w*h>55_000_000||Math.min(w,h)<240)throw Error("Изображение слишком маленькое или слишком большое");
+  const scale=Math.min(1,2000/Math.max(w,h)),canvas=document.createElement("canvas");
+  canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+  if(Math.min(canvas.width,canvas.height)<240)throw Error("Слишком вытянутое изображение");
+  const ctx=canvas.getContext("2d");if(!ctx)throw Error("Не удалось подготовить изображение");
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
+  for(const q of [.9,.8,.68,.55]){const data=canvas.toDataURL("image/jpeg",q);if(data.startsWith("data:image/jpeg;base64,")&&data.length<=2_650_000)return data}
+  throw Error("Не удалось уменьшить JPEG до 2 МБ");
+ }finally{if(image?.close)image.close();if(url)URL.revokeObjectURL(url)}
+}
+async function uploadManualPhoto(){
+ if(!canUploadManualPhoto()||manualPhotoBusy||!manualPhotoFile)return;
+ if(dirty){toast("Сначала сохраните изменения текста.",true);return}
+ const id=current.article.id,file=manualPhotoFile,kind=$("manualPhotoKind").value,rights=$("manualPhotoRights").checked;
+ if(!rights||!["owned","ai"].includes(kind))return;
+ manualPhotoBusy=true;syncManualPhoto(current.article);$("manualPhotoStatus").textContent="Подготовка и загрузка…";
+ try{
+  const data_url=await manualPhotoJpeg(file);
+  const r=await photoCall("/api/manual-upload",{method:"POST",body:{item_id:id,kind,rights_confirmed:rights,data_url}});
+  if(current?.article?.id===id){
+   manualPhotoFile=null;$("manualPhotoFile").value="";$("manualPhotoName").textContent="Файл не выбран";$("manualPhotoRights").checked=false;
+   if(!dirty){previewPhotoId=r.media_id;await refreshSelected()}
+   if(current?.article?.id===id)$("manualPhotoStatus").textContent=dirty?"Фото загружено. Сохраните изменения и обновите карточку.":"Фото добавлено. Утвердите выбранное изображение, чтобы сделать его обложкой.";
+  }
+  toast("Фото добавлено в галерею. Ничего не опубликовано.");
+ }catch(e){if(current?.article?.id===id)$("manualPhotoStatus").textContent=e.message;toast(e.message,true)}
+ finally{manualPhotoBusy=false;if(current?.article)syncManualPhoto(current.article)}
+}
+function bindManualPhoto(){
+ const input=$("manualPhotoFile"),zone=$("manualPhotoDrop");
+ input.onchange=()=>pickManualPhoto(input.files?.[0]);
+ $("manualPhotoKind").onchange=$("manualPhotoRights").onchange=()=>{if(current?.article)syncManualPhoto(current.article)};
+ $("manualPhotoUpload").onclick=uploadManualPhoto;
+ zone.addEventListener("dragover",e=>{if(canUploadManualPhoto())e.preventDefault()});
+ zone.addEventListener("drop",e=>{if(!canUploadManualPhoto())return;e.preventDefault();pickManualPhoto(e.dataTransfer?.files?.[0])});
+ zone.addEventListener("paste",e=>{if(!canUploadManualPhoto())return;const file=Array.from(e.clipboardData?.files||[]).find(x=>x.type.startsWith("image/"));if(file){e.preventDefault();pickManualPhoto(file)}});
 }
 
 async function generateAiCover(){
@@ -1298,6 +1381,7 @@ function bind(){
  $("quickSave").onclick=saveArticle;
  $("commonsSearchBtn").onclick=searchCommons;
  $("generateAiCoverBtn").onclick=generateAiCover;
+ bindManualPhoto();
  $("commonsQuery").addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();searchCommons()}});
 
 

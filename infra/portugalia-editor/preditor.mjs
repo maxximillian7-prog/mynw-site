@@ -98,7 +98,7 @@ async function action(u,p){
  if(a==="approve_media"||a==="reject_media"){
   const m=media.find(x=>x.id===p.media_id);if(!m)throw err("Изображение не найдено",404);
   if(a==="approve_media"){
-   const authorizedAI=m.media_type==="generated_illustration"&&m.illustration_label_required===true&&m.storage_bucket==="pr-editorial-media"&&!!m.storage_key&&["neon-gpt5-image-medium","openai-gpt-image-2.5-flare-medium","trailyo_original_ai_import","pt_ryadom_instagram_typography_v1"].includes(m.generation_model);
+   const authorizedAI=m.media_type==="generated_illustration"&&m.illustration_label_required===true&&m.storage_bucket==="pr-editorial-media"&&!!m.storage_key&&["neon-gpt5-image-medium","openai-gpt-image-2.5-flare-medium","trailyo_original_ai_import","editor_uploaded_ai_v1","pt_ryadom_instagram_typography_v1"].includes(m.generation_model);
    const trailyoImage=i.source_code==="trailyo_events"&&i.primary_category==="events"&&m.media_type==="brand_generic"&&m.generation_model==="trailyo_existing_image_reference"&&m.public_url?.startsWith("https://");
    const licensed=(m.rights_verified===true&&(["licensed_original","owned_original"].includes(m.media_type)||authorizedAI));
    if(!m.public_url||m.status!=="candidate"||(!licensed&&!trailyoImage)||m.media_type==="licensed_original"&&(!m.attribution||!m.license_details))throw err("Для других материалов нужна проверенная лицензия; изображение Trailyo допускается после ручного просмотра",409);
@@ -199,7 +199,7 @@ async function action(u,p){
 export default {async fetch(req){
  const origin=req.headers.get("origin")||"",allowed=hosts.has(origin),u=new URL(req.url);
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:{"access-control-allow-origin":allowed?origin:"null","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"authorization,content-type","access-control-max-age":"600","vary":"Origin"}});
- if(u.pathname==="/health")return json({ok:true,service:"portugal-editor",telegram_sending:false},200,allowed?origin:"");
+ if(u.pathname==="/health")return json({ok:true,service:"portugal-editor",telegram_sending:false,manual_upload_ai_approval:true},200,allowed?origin:"");
  if(!allowed)return json({error:"Источник запроса не разрешён"},403);
  try{
   const user=await identity(req),route=u.pathname;
