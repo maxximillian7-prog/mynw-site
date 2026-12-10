@@ -74,19 +74,29 @@ function publicHttps(source){
   return url;
  }catch{return null}
 }
-function embeddedLinks(value){
- const s=String(value||""),regex=/https:\/\/[^\s<>"']+/g,parts=[];let cursor=0,match;
- while((match=regex.exec(s))){
-  const pre=s.slice(cursor,match.index);
-  if(pre)parts.push(pre);
-  const raw=match[0],clean=raw.replace(/[.,;!?]+$/,"");
-  const link=publicHttps(clean);
-  if(link)parts.push(richUrl(/(?:файл|фото|изображение)\s*:\s*$/i.test(pre)?"Фото":/(?:билет|бронирование)\s*:\s*$/i.test(pre)?"Билеты":"Ссылка",link.href));
-  else parts.push(raw);
-  if(raw.length!==clean.length)parts.push(raw.slice(clean.length));
-  cursor=match.index+raw.length;
+/* PT_LABELED_LINKS_V1: explicit HTTPS links; never interpret arbitrary HTML. */
+function articleLinkParts(value){
+ const s=String(value||""),parts=[];
+ const regex=/<a\s+href\s*=\s*(?:"(https:\/\/[^"\s<>]+)"|'(https:\/\/[^'\s<>]+)')\s*>([^<\r\n]{1,300})<\/a\s*>|\[([^\]\r\n]{1,300})\]\((https:\/\/[^\s<>()]+)\)|(https:\/\/[^\s<>"']+)/gi;
+ let cursor=0,m;
+ while((m=regex.exec(s))){
+  if(m.index>cursor)parts.push({text:s.slice(cursor,m.index)});
+  const explicit=!!(m[1]||m[2]||m[5]),label=m[3]||m[4];
+  const raw=m[1]||m[2]||m[5]||m[6],url=explicit?raw:raw.replace(/[.,;!?]+$/,"");
+  const prefix=s.slice(cursor,m.index);
+  parts.push({text:explicit?label:/(?:файл|фото|изображение)\s*:\s*$/i.test(prefix)?"Фото":/(?:билет|бронирование)\s*:\s*$/i.test(prefix)?"Билеты":"Ссылка",url,original:m[0]});
+  if(!explicit&&url.length<raw.length)parts.push({text:raw.slice(url.length)});
+  cursor=regex.lastIndex;
  }
- if(cursor<s.length)parts.push(s.slice(cursor));
+ if(cursor<s.length)parts.push({text:s.slice(cursor)});
+ return parts;
+}
+export function embeddedLinks(value){
+ const parts=articleLinkParts(value).map(part=>{
+  if(!part.url)return part.text;
+  const link=publicHttps(part.url);
+  return link?richUrl(part.text,link.href):part.original;
+ });
  return parts.length>1?parts:(parts[0]??"");
 }
 function footerLine(line,approvedPhotoUrl){
@@ -153,7 +163,7 @@ function richBlocks(preparedText,photoUrl,isAiGenerated=false,isAfisha=false,eve
  if(!url)throw Error("Approved photograph URL missing or unsafe");
  const neonStore=process.env.AWS_ENDPOINT_URL_S3?new URL(process.env.AWS_ENDPOINT_URL_S3).hostname:"";
  const usualImage=["upload.wikimedia.org","thumb.wikimedia.org","images.pexels.com","images.unsplash.com","cdn.pixabay.com"].includes(url.hostname)
-  ||(neonStore&&url.hostname===neonStore&&url.pathname.startsWith("/pr-editorial-media/ai-covers/"));
+  ||(neonStore&&url.hostname===neonStore&&(url.pathname.startsWith("/pr-editorial-media/ai-covers/")||url.pathname.startsWith("/pr-editorial-media/manual-covers/")));
  // For Afisha, the database already requires a manually approved image
  // from a published Trailyo event. No licence assertion is added here.
  if(!usualImage&&!isAfisha&&!ownerPhotoAccepted)throw Error("Photo must be a licensed image or explicitly accepted by the owner");
